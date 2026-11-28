@@ -328,7 +328,7 @@ struct LiveUpdaterSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 24) {
             switch updater.phase {
             case .checking:
                 ProgressView()

@@ -109,8 +109,6 @@ struct SearchView: View {
                                             Task { await search(reset: true) }
                                         }
                                         .font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, HaoLiveDesign.chipHorizontalPadding)
-                                        .padding(.vertical, HaoLiveDesign.chipVerticalPadding)
                                         .buttonStyle(.chip(isSelected: false))
                                     }
                                 }
@@ -158,10 +156,10 @@ struct SearchView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(12)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: HaoLiveDesign.controlCornerRadius))
         .padding(.horizontal, HaoLiveDesign.pagePadding)
-        .padding(.top, 4)
+        .padding(.top, 8)
     }
 
     private var kindPicker: some View {
@@ -197,8 +195,6 @@ struct SearchView: View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
         }
         .buttonStyle(.chip(isSelected: selected))
     }
@@ -401,25 +397,16 @@ struct SearchView: View {
 private struct AnchorRow: View {
     let room: LiveRoom
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var backgroundHex: String { colorScheme == .dark ? "#000000" : "#FFFFFF" }
+
     var body: some View {
         HStack(spacing: 12) {
-            if let avatarURL = room.anchorAvatarURL {
-                AsyncImage(url: avatarURL) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Color.secondary.opacity(0.3)
-                }
-                .frame(width: 44, height: 44)
-                .clipShape(Circle())
-            } else {
-                Circle()
-                    .fill(Color.secondary.opacity(0.3))
-                    .frame(width: 44, height: 44)
-                    .overlay(Text(String(room.anchorName.prefix(1))).font(.headline))
-            }
+            AvatarImage(url: room.anchorAvatarURL, size: 44, fallbackText: String(room.anchorName.prefix(1)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(room.anchorName)
-                    .font(.subheadline.bold())
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Text(room.categoryName ?? room.title)
                     .font(.caption)
@@ -427,7 +414,7 @@ private struct AnchorRow: View {
                     .lineLimit(1)
                 Text(room.platform.displayName)
                     .font(.caption2)
-                    .foregroundStyle(Color(hex: room.platform.colorHex))
+                    .foregroundStyle(Color(hex: DanmakuColors.readable(room.platform.colorHex, on: backgroundHex)))
             }
             Spacer()
             if room.isLive {

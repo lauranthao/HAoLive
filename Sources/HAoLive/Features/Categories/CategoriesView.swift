@@ -10,6 +10,17 @@ import SwiftUI
 
 struct CategoriesView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var backgroundHex: String { colorScheme == .dark ? "#000000" : "#FFFFFF" }
+
+    /// Selected rail chip text: the raw platform colour on its
+    /// own 15% tint is unreadable for several platforms, so shift
+    /// it until it reads 4.5:1 on the tinted chip.
+    private func platformChipText(_ platform: LivePlatform) -> Color {
+        let blended = DanmakuColors.blend(platform.colorHex, alpha: 0.15, over: backgroundHex)
+        return Color(hex: DanmakuColors.readable(platform.colorHex, on: blended))
+    }
 
     @State private var selectedPlatform: LivePlatform = .bilibili
     @State private var categories: [LiveCategory] = []
@@ -90,7 +101,7 @@ struct CategoriesView: View {
                         .padding(.horizontal, HaoLiveDesign.chipHorizontalPadding)
                         .padding(.vertical, HaoLiveDesign.chipVerticalPadding)
                         .background(selectedPlatform == platform ? Color(hex: platform.colorHex).opacity(0.15) : Color(.secondarySystemBackground), in: Capsule())
-                        .foregroundStyle(selectedPlatform == platform ? Color(hex: platform.colorHex) : .primary)
+                        .foregroundStyle(selectedPlatform == platform ? platformChipText(platform) : .primary)
                     }
                     .buttonStyle(.pressable)
                 }
@@ -111,7 +122,7 @@ struct CategoriesView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(12)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: HaoLiveDesign.controlCornerRadius))
         .padding(.horizontal, HaoLiveDesign.pagePadding)
         .padding(.bottom, 4)
@@ -227,7 +238,7 @@ private struct CategoryIcon: View {
             } else {
                 Text(String(name.prefix(1)))
                     .font(.title2.bold())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color(hex: DanmakuColors.ink(on: platform.colorHex)))
             }
         }
         .task(id: url) {

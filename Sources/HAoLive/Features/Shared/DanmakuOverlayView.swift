@@ -125,7 +125,7 @@ private struct DanmakuLaneRow: View {
             .font(.system(size: fontSize, weight: Self.weight(for: fontWeight)))
             .tracking(letterSpacing)
             .foregroundStyle(messageColor.opacity(opacity))
-            .shadow(color: strokeEnabled ? .black.opacity(0.85) : .clear, radius: strokeWidth)
+            .modifier(DanmakuStroke(enabled: strokeEnabled, width: CGFloat(strokeWidth)))
             .offset(x: x ?? containerWidth)
             .onAppear {
                 x = containerWidth
@@ -161,6 +161,32 @@ private struct DanmakuLaneRow: View {
 
 /// One message on one lane: which lane, how wide it is, how long
 /// the crossing takes.
+/// Hard outline for flying danmaku: eight solid offset shadows
+/// (radius 0) instead of one blurred shadow. A blur halo is not a
+/// crisp outline, and dark danmaku colours go unreadable on dark
+/// scenes without a real edge. The standard SwiftUI stand-in for
+/// a text stroke, which the framework has no modifier for.
+private struct DanmakuStroke: ViewModifier {
+    let enabled: Bool
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .shadow(color: .black.opacity(0.85), radius: 0, x: width, y: 0)
+                .shadow(color: .black.opacity(0.85), radius: 0, x: -width, y: 0)
+                .shadow(color: .black.opacity(0.85), radius: 0, x: 0, y: width)
+                .shadow(color: .black.opacity(0.85), radius: 0, x: 0, y: -width)
+                .shadow(color: .black.opacity(0.85), radius: 0, x: width, y: width)
+                .shadow(color: .black.opacity(0.85), radius: 0, x: -width, y: width)
+                .shadow(color: .black.opacity(0.85), radius: 0, x: width, y: -width)
+                .shadow(color: .black.opacity(0.85), radius: 0, x: -width, y: -width)
+        } else {
+            content
+        }
+    }
+}
+
 private struct LaneItem: Identifiable {
     var id: String
     var lane: Int

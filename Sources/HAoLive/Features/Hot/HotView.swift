@@ -86,8 +86,6 @@ struct HotView: View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
         }
         .buttonStyle(.chip(isSelected: selected))
     }
@@ -99,8 +97,6 @@ struct HotView: View {
                 Text(platform.shortName)
                     .font(.subheadline.weight(.semibold))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
         }
         .buttonStyle(.chip(isSelected: selected))
     }

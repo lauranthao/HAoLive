@@ -167,8 +167,6 @@ struct FavoritesView: View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
         }
         .buttonStyle(.chip(isSelected: selected))
     }
@@ -194,8 +192,6 @@ struct FavoritesView: View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, HaoLiveDesign.chipHorizontalPadding)
-                .padding(.vertical, HaoLiveDesign.chipVerticalPadding)
         }
         .buttonStyle(.chip(isSelected: selected))
     }

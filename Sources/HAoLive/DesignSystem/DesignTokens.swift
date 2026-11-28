@@ -9,7 +9,6 @@ enum HaoLiveDesign {
     /// 16 pt page side margin, used by every list page.
     static let pagePadding: CGFloat = 16
     /// Card radius (room cards, category cards).
-    static let cornerRadius: CGFloat = 16
     static let cardCornerRadius: CGFloat = 14
     /// Control-sized rounded rects: search fields, category icons,
     /// centred player error card. One value for one kind of element.
@@ -36,18 +35,7 @@ enum HaoLiveDesign {
 /// curve family for the whole app — control bars, cards, toast.
 enum HaoLiveAnimation {
     static let quick = Animation.easeOut(duration: 0.15)
-    static let standard = Animation.easeInOut(duration: 0.25)
-    static let smooth = Animation.easeInOut(duration: 0.35)
     static let spring = Animation.spring(response: 0.35, dampingFraction: 0.7)
-    static let bouncy = Animation.spring(response: 0.4, dampingFraction: 0.6)
-    static let snappy = Animation.spring(response: 0.25, dampingFraction: 0.8)
-
-    static let staggerDelay = 0.04
-    static let maxStaggerDelay = 0.4
-
-    static func stagger(for index: Int) -> Double {
-        min(Double(index) * staggerDelay, maxStaggerDelay)
-    }
 }
 
 extension Color {

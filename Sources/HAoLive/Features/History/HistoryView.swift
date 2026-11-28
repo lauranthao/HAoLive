@@ -29,7 +29,9 @@ struct HistoryView: View {
                                 CoverImage(url: entry.room.coverURL)
                                     .frame(width: 96)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.room.title).lineLimit(1)
+                                    Text(entry.room.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .lineLimit(1)
                                     Text("\(entry.room.anchorName) · \(entry.room.platform.displayName)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)

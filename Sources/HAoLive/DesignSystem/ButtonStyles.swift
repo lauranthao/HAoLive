@@ -27,13 +27,15 @@ struct PressableButtonStyle: ButtonStyle {
 }
 
 /// Filter chips (HAoMusic's ChipButtonStyle, kept at Live's sizing:
-/// the call sites set the font + padding; the style owns the fill,
-/// the selected colour and the press scale).
+/// the call sites set the font; the style owns the padding, the
+/// fill, the selected colour and the press scale).
 struct ChipButtonStyle: ButtonStyle {
     var isSelected: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .padding(.horizontal, HaoLiveDesign.chipHorizontalPadding)
+            .padding(.vertical, HaoLiveDesign.chipVerticalPadding)
             .background(
                 Capsule().fill(
                     isSelected

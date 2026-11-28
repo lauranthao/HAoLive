@@ -58,6 +58,23 @@ struct WallpaperBackgroundView: View {
         colorScheme == .dark ? 0.5 : 0.55
     }
 
+    /// The veil is a gradient, dense at the top (title zone) and
+    /// thinning toward the bottom: the photo shows through the
+    /// middle of the page while the text zones stay washed enough
+    /// to read. The stops are fractions of the old flat opacity,
+    /// so the top keeps the proven readability value.
+    private var veilGradient: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: veil.opacity(veilOpacity), location: 0),
+                .init(color: veil.opacity(veilOpacity * 0.6), location: 0.4),
+                .init(color: veil.opacity(veilOpacity * 0.35), location: 1),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
     var body: some View {
         ZStack {
             if let image {
@@ -65,8 +82,7 @@ struct WallpaperBackgroundView: View {
                     .resizable()
                     .scaledToFill()
                     .ignoresSafeArea()
-                veil
-                    .opacity(veilOpacity)
+                veilGradient
                     .ignoresSafeArea()
             }
         }

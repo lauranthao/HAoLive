@@ -203,7 +203,7 @@ struct LiveRoomView: View {
     private var composerRow: some View {
         HStack(spacing: 8) {
             TextField("发一条弹幕…", text: $composerText)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.filled)
                 .font(.subheadline)
             Button("发送") {
                 let text = composerText.trimmingCharacters(in: .whitespaces)
@@ -212,12 +212,14 @@ struct LiveRoomView: View {
                 composerText = ""
             }
             .font(.subheadline.bold())
-            .foregroundStyle(HaoLiveDesign.liveRed)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(HaoLiveDesign.liveRed, in: Capsule())
             .disabled(composerText.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .padding(.horizontal, HaoLiveDesign.pagePadding)
         .padding(.vertical, 8)
-        .background(Color(.secondarySystemBackground))
     }
 
     // MARK: - Header (Pure Live's LivePlayHeader)
@@ -357,7 +359,7 @@ struct LiveRoomView: View {
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
                 .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: HaoLiveDesign.hudCornerRadius))
             }
             // Top + bottom control bars (56 pt, gradient black45).
@@ -449,14 +451,14 @@ struct LiveRoomView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Spacer()
-            Button(currentQualityText) { showingQualityPicker = true }
+            Button(playerService.currentStream?.quality ?? "画质") { showingQualityPicker = true }
                 .font(.subheadline)
                 .disabled(streams.isEmpty)
             Button(playerService.currentStream?.line ?? "线路") { showingQualityPicker = true }
                 .font(.subheadline)
                 .disabled(streams.isEmpty)
         }
-        .padding(.horizontal, HaoLiveDesign.pagePadding + 4)
+        .padding(.horizontal, HaoLiveDesign.pagePadding)
         .frame(height: 56)
     }
 
@@ -497,7 +499,7 @@ struct LiveRoomView: View {
                 .font(.subheadline.bold())
                 .foregroundStyle(HaoLiveDesign.liveRed)
         }
-        .padding(.horizontal, HaoLiveDesign.pagePadding + 4)
+        .padding(.horizontal, HaoLiveDesign.pagePadding)
         .frame(height: 56)
     }
 
@@ -524,7 +526,7 @@ struct LiveRoomView: View {
                         .font(.subheadline)
                         .foregroundStyle(selectedDanmakuTab == index ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 8)
                         .overlay(alignment: .bottom) {
                             if selectedDanmakuTab == index {
                                 Rectangle()
@@ -802,7 +804,7 @@ struct LiveRoomView: View {
         VStack(spacing: 0) {
             HStack {
                 TextField("添加屏蔽关键词", text: $newKeyword)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.filled)
                 Button("添加") {
                     let keyword = newKeyword.trimmingCharacters(in: .whitespaces)
                     guard !keyword.isEmpty else { return }
@@ -896,14 +898,18 @@ struct LiveRoomView: View {
     }
 
     private func showControlsTemporarily() {
-        showControls = true
+        withAnimation(.easeInOut(duration: 0.3)) {
+            showControls = true
+        }
         scheduleHideControls()
     }
 
     private func hideControls() {
         hideTask?.cancel()
         hideTask = nil
-        showControls = false
+        withAnimation(.easeInOut(duration: 0.3)) {
+            showControls = false
+        }
     }
 
     private func scheduleHideControls() {
@@ -1074,11 +1080,12 @@ struct LiveRoomView: View {
     }
 
     private func appendDanmaku(_ item: DanmakuItem) {
-        withAnimation(.easeIn(duration: 0.3)) {
-            visibleDanmaku.append(item)
-            if visibleDanmaku.count > 200 {
-                visibleDanmaku.removeFirst(visibleDanmaku.count - 200)
-            }
+        // No insert animation: in a busy room a new line arrives
+        // every moment and the list would animate forever. Rows
+        // appear directly; only the scroll-to-bottom animates.
+        visibleDanmaku.append(item)
+        if visibleDanmaku.count > 200 {
+            visibleDanmaku.removeFirst(visibleDanmaku.count - 200)
         }
     }
 
@@ -1443,6 +1450,7 @@ struct PlayerChromeView: View {
                     startPoint: .top, endPoint: .bottom
                 )
             )
+            .transition(.move(edge: .top).combined(with: .opacity))
             Spacer()
             // Bottom bar.
             HStack(spacing: 4) {
@@ -1481,8 +1489,8 @@ struct PlayerChromeView: View {
                     startPoint: .top, endPoint: .bottom
                 )
             )
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-        .transition(.move(edge: .top).combined(with: .opacity))
         .animation(.easeInOut(duration: 0.3), value: service.state)
     }
 
@@ -1646,7 +1654,7 @@ struct FullscreenPlayerView: View {
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
                 .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: HaoLiveDesign.hudCornerRadius))
             }
             if showControls && !locked {
@@ -1674,7 +1682,7 @@ struct FullscreenPlayerView: View {
                     composer: AnyView(
                         HStack(spacing: 6) {
                             TextField("发送弹幕…", text: $composerText)
-                                .textFieldStyle(.roundedBorder)
+                                .textFieldStyle(.filled)
                                 .font(.subheadline)
                             Button("发送") {
                                 let text = composerText.trimmingCharacters(in: .whitespaces)
@@ -1805,14 +1813,18 @@ struct FullscreenPlayerView: View {
     }
 
     private func showControlsTemporarily() {
-        showControls = true
+        withAnimation(.easeInOut(duration: 0.3)) {
+            showControls = true
+        }
         scheduleHideControls()
     }
 
     private func hideControls() {
         hideTask?.cancel()
         hideTask = nil
-        showControls = false
+        withAnimation(.easeInOut(duration: 0.3)) {
+            showControls = false
+        }
     }
 
     private func scheduleHideControls() {

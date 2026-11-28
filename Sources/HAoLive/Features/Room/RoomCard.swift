@@ -151,6 +151,19 @@ struct CoverImage: View {
 struct RoomCard: View {
     let room: LiveRoom
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var backgroundHex: String { colorScheme == .dark ? "#000000" : "#FFFFFF" }
+
+    /// Platform chip text: the raw platform colour on its own
+    /// 15% tint is unreadable for several platforms (niconico
+    /// ~1.1:1 dark, TikTok/Kick/Pandalive/Huya ~1.4-1.9:1 light),
+    /// so shift it until it reads 4.5:1 on the tinted chip.
+    private var platformChipText: Color {
+        let blended = DanmakuColors.blend(room.platform.colorHex, alpha: 0.15, over: backgroundHex)
+        return Color(hex: DanmakuColors.readable(room.platform.colorHex, on: blended))
+    }
+
     /// The zoom source namespace (RootTabView). The cover is the
     /// visual the room zooms back to on close; without it the
     /// cover falls back to the standard animation.
@@ -203,7 +216,7 @@ struct RoomCard: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Color(hex: room.platform.colorHex).opacity(0.15), in: Capsule())
-                    .foregroundStyle(Color(hex: room.platform.colorHex))
+                    .foregroundStyle(platformChipText)
             }
         }
     }

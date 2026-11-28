@@ -98,6 +98,15 @@ enum DanmakuColors {
         return readable(hex, on: backgroundHex)
     }
 
+    /// Black or white ink on a solid colour: whichever reads
+    /// better (same rule as the medal native-gradient ink).
+    static func ink(on hex: String) -> String {
+        let l = luminance(hex)
+        let onBlack = (l + 0.05) / 0.05
+        let onWhite = 1.05 / (l + 0.05)
+        return onBlack >= onWhite ? "#000000" : "#FFFFFF"
+    }
+
     /// Shift a colour's lightness until its contrast against the
     /// background reaches 4.5:1 (or lightness runs out).
     static func readable(_ colorHex: String, on backgroundHex: String) -> String {

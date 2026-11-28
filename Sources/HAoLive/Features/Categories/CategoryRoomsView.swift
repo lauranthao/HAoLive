@@ -16,6 +16,7 @@ struct CategoryRoomsView: View {
     @State private var canLoadMore = false
     @State private var isLoading = false
     @State private var isLoadingMore = false
+    @State private var loadMoreFailed = false
     @State private var roomsError: String?
 
     var body: some View {
@@ -37,6 +38,12 @@ struct CategoryRoomsView: View {
                     .padding(HaoLiveDesign.pagePadding)
                 if isLoadingMore {
                     ProgressView().padding(.vertical, 16)
+                } else if loadMoreFailed {
+                    Button("加载失败，点此重试") { Task { await loadRooms(reset: false) } }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
                 } else if canLoadMore {
                     Button("加载更多") { Task { await loadRooms(reset: false) } }
                         .font(.subheadline)
@@ -55,6 +62,7 @@ struct CategoryRoomsView: View {
         if reset {
             isLoading = true
             roomsError = nil
+            loadMoreFailed = false
             page = 1
         } else {
             isLoadingMore = true
@@ -82,12 +90,13 @@ struct CategoryRoomsView: View {
                 rooms.append(contentsOf: newRooms.filter { !seen.contains($0.id) })
                 page = targetPage
                 canLoadMore = !newRooms.isEmpty
+                loadMoreFailed = false
             }
         } catch {
             if reset {
                 roomsError = error.localizedDescription
             } else {
-                roomsError = nil // load-more failure: footer just stays
+                loadMoreFailed = true
                 canLoadMore = true
             }
         }
