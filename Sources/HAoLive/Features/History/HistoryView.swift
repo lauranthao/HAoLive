@@ -24,7 +24,7 @@ struct HistoryView: View {
             if !historyStore.entries.isEmpty {
                 Section("观看历史") {
                     ForEach(visibleEntries) { entry in
-                        Button { presentRoom?(entry.room) } label: {
+                        Button { presentRoom?(entry.room, visibleEntries.map(\.room)) } label: {
                             HStack(spacing: 12) {
                                 CoverImage(url: entry.room.coverURL)
                                     .frame(width: 96)

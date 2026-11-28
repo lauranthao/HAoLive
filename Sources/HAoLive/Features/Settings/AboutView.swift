@@ -85,7 +85,7 @@ struct AboutSections<UpdateRow: View>: View {
             }
         }
         .sheet(isPresented: $showsDisclaimer) {
-            DisclaimerSheet()
+            DisclaimerView()
         }
     }
 }
@@ -165,39 +165,15 @@ private struct AboutLinkRow: View {
     }
 }
 
-private struct DisclaimerSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("HAo Live 以 GNU AGPL v3.0 开源。")
-                    Text("HAo Live 是非官方的第三方直播客户端，与各直播平台无关。参考 Pure Live 的功能设计，界面与实现均为 HAo 自己所写。")
-                    Text("本应用不要求登录，不收集、不上传任何数据。直播内容与数据均来自各直播平台，版权归原权利人所有。")
-                    Text("使用本应用即表示你同意遵守各平台的使用条款，并自行承担使用风险。")
-                }
-                .font(.subheadline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-            }
-            .navigationTitle("免责声明")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-        }
-    }
-}
-
 /// This app's own release notes (what changed in each build).
 /// Kept in step with the README changelog — every build bump
 /// updates both in the same commit, newest first.
 struct ChangelogView: View {
     var body: some View {
         List {
+            Section("0.1.0 build 33") {
+                Text("直播间可以切换了：在播放器中间上下滑，滑过三分之一就换到上一个/下一个直播间，松手前能看到下一个房间的封面和主播；右上角菜单里的“切换直播间”分当前列表、已开播关注、历史三组，点一个就换，换完还在同一个页面、同一个播放器里。免责声明按 Music 的样子补上了：第一次打开要先看完、点同意才能用，条款改了会再问一次；设置 → 关于里随时能再看。")
+            }
             Section("0.1.0 build 32") {
                 Text("只修编译：新加的填充输入框样式写错了协议里的类型名，构建因此编不过；改一个词，别的没动。")
             }

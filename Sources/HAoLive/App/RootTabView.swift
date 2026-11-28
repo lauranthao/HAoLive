@@ -24,12 +24,23 @@ struct RootTabView: View {
     @State private var historyPath = NavigationPath()
     @State private var showingSettings = false
 
+    /// First-launch disclaimer gate (HAo Music's shape): shown until
+    /// the accepted version is stored. The room cover can never be
+    /// open at the same time — the gate covers the whole UI until
+    /// the user agrees — so the two fullScreenCovers on this view
+    /// never compete.
+    @AppStorage(Disclaimer.acceptedVersionKey) private var acceptedDisclaimer = 0
+    @State private var showDisclaimerGate = false
+
     /// The room open as a full-screen cover (HAo Music's player
     /// shape: swipe down to close, zoom back to the card it came
     /// from). The namespace is the zoom's source anchor; the cards
     /// read it from the environment.
     @Namespace private var roomTransition
     @State private var presentedRoom: LiveRoom?
+    /// The list the presented room was opened from, in that page's
+    /// order: the room's swipe playlist (nil for the toolbox link).
+    @State private var presentedPlaylist: [LiveRoom]? = nil
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -72,6 +83,17 @@ struct RootTabView: View {
         // "picked but invisible" bug. The loader is shared, so the
         // pages refresh whenever the setting changes.
         .task { WallpaperImageLoader.shared.refresh(using: settingsStore) }
+        .task {
+            if acceptedDisclaimer < Disclaimer.version {
+                showDisclaimerGate = true
+            }
+        }
+        .fullScreenCover(isPresented: $showDisclaimerGate) {
+            DisclaimerView(onAgree: {
+                acceptedDisclaimer = Disclaimer.version
+                showDisclaimerGate = false
+            })
+        }
         .onChange(of: settingsStore.wallpaperEnabled) { _ in
             WallpaperImageLoader.shared.refresh(using: settingsStore)
         }
@@ -105,7 +127,8 @@ struct RootTabView: View {
             roomCover(room)
         }
         .environment(\.roomTransitionNamespace, roomTransition)
-        .environment(\.presentRoom, { [binding = $presentedRoom] room in
+        .environment(\.presentRoom, { [binding = $presentedRoom, playlistBinding = $presentedPlaylist] room, playlist in
+            playlistBinding.wrappedValue = playlist
             binding.wrappedValue = room
         })
         // HAoMusic's top toast overlay (same spot, same animation).
@@ -126,10 +149,10 @@ struct RootTabView: View {
     @ViewBuilder
     private func roomCover(_ room: LiveRoom) -> some View {
         if #available(iOS 18.0, *) {
-            LiveRoomView(room: room)
+            LiveRoomView(room: room, playlist: presentedPlaylist)
                 .navigationTransition(.zoom(sourceID: room.id, in: roomTransition))
         } else {
-            LiveRoomView(room: room)
+            LiveRoomView(room: room, playlist: presentedPlaylist)
         }
     }
 

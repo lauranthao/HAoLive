@@ -316,7 +316,7 @@ struct SettingsView: View {
                 return
             }
             toolboxMessage = nil
-            presentRoom?(room)
+            presentRoom?(room, nil)
         }
     }
 

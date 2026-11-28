@@ -30,7 +30,40 @@ import SwiftUI
 import UIKit
 
 struct LiveRoomView: View {
+    /// The room the page opened with. The room actually shown lives
+    /// in `currentRoom` — switching rooms replaces it in place, on
+    /// the same page and player session (Pure Live's `_switchRoom`).
     let room: LiveRoom
+
+    /// The room shown now, and the list it came from (nil for the
+    /// toolbox link, which has no list to swipe through).
+    @State private var currentRoom: LiveRoom
+    @State private var playlist: RoomPlaylist?
+
+    init(room: LiveRoom, playlist rooms: [LiveRoom]? = nil) {
+        self.room = room
+        self._currentRoom = State(initialValue: room)
+        self._playlist = State(initialValue: rooms.map { RoomPlaylist($0, current: room) })
+    }
+
+    /// Room switching (Pure Live's switch-room flow): the panel
+    /// pick or a swipe replaces the room; the old site's session
+    /// ends, the player tears down inside `enterRoom`'s open, and
+    /// the sleep timer keeps running (page-level in the ref too).
+    @State private var isSwitching = false
+    @State private var pendingSwitch: LiveRoom?
+    @State private var switchTask: Task<Void, Never>?
+    @State private var showSwitchPanel = false
+
+    /// The swipe in progress: how far the picture followed the
+    /// finger, and the room that would open if it let go now.
+    @State private var swipeOffset: CGFloat = 0
+    @State private var swipeTarget: LiveRoom?
+    @State private var swipeDragActive = false
+    /// The delayed commit of a swipe that passed the threshold:
+    /// the picture slides out first, the switch follows 180 ms
+    /// later. Cancelled when the room closes or a panel pick wins.
+    @State private var swipeCommitTask: Task<Void, Never>?
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var favoritesStore: FavoritesStore
@@ -57,7 +90,7 @@ struct LiveRoomView: View {
     @State private var detailRoom: LiveRoom?
 
     /// The room as shown: detail when available, else the list copy.
-    private var displayRoom: LiveRoom { detailRoom ?? room }
+    private var displayRoom: LiveRoom { detailRoom ?? currentRoom }
 
     // Sleep timer (Pure Live's room timer: pauses on fire, never
     // closes the page).
@@ -121,6 +154,12 @@ struct LiveRoomView: View {
         .sheet(isPresented: $showingDanmakuSettings) {
             DanmakuSettingsSheet(settingsStore: settingsStore)
         }
+        .sheet(isPresented: $showSwitchPanel) {
+            RoomSwitchPanel(currentRoom: currentRoom, sourceRooms: playlist?.rooms ?? []) { room, groupRooms in
+                playlist = RoomPlaylist(groupRooms, current: room)
+                switchRoom(to: room)
+            }
+        }
         .sheet(isPresented: $showingSleepTimer) {
             SleepTimerSheet(
                 activeMinutes: sleepMinutes,
@@ -150,13 +189,16 @@ struct LiveRoomView: View {
                 danmakuMaxVisibleCount: settingsStore.danmakuMaxVisibleCount,
                 showDiagnostics: settingsStore.showDiagnostics,
                 streams: playerService.isArchiveMode ? replayStreams : streams,
-                isFavorite: favoritesStore.isFavorite(room),
+                isFavorite: favoritesStore.isFavorite(currentRoom),
                 onToggleFavorite: { toggleFavorite() },
                 onToggleDanmaku: { settingsStore.danmakuEnabled.toggle() },
                 onOpenDanmakuSettings: { showingDanmakuSettings = true },
                 onSelectQuality: { stream in playerService.switchStream(stream) },
                 onSendLocalDanmaku: { text in appendDanmaku(localItem(text: text)) },
-                onClose: { isFullscreen = false }
+                onClose: { isFullscreen = false },
+                playlist: playlist,
+                isSwitching: isSwitching,
+                onSwipeTo: { room in switchRoom(to: room) }
             )
         }
         .sheet(item: $replayPartPicker) { choice in
@@ -180,12 +222,16 @@ struct LiveRoomView: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
         }
-        .task { await enterRoom() }
+        .task { await enterRoom(currentRoom) }
         .onDisappear {
             hideTask?.cancel()
             volumeHideTask?.cancel()
             danmakuTask?.cancel()
             danmakuTask = nil
+            switchTask?.cancel()
+            switchTask = nil
+            swipeCommitTask?.cancel()
+            swipeCommitTask = nil
             sleepTask?.cancel()
             sleepTask = nil
             playerService.stop()
@@ -248,11 +294,18 @@ struct LiveRoomView: View {
             Button {
                 toggleFavorite()
             } label: {
-                Image(systemName: favoritesStore.isFavorite(room) ? "heart.fill" : "heart")
-                    .foregroundStyle(favoritesStore.isFavorite(room) ? HaoLiveDesign.liveRed : .primary)
+                Image(systemName: favoritesStore.isFavorite(currentRoom) ? "heart.fill" : "heart")
+                    .foregroundStyle(favoritesStore.isFavorite(currentRoom) ? HaoLiveDesign.liveRed : .primary)
             }
             .buttonStyle(.pressable)
             Menu {
+                if isSwitchable {
+                    Button {
+                        showSwitchPanel = true
+                    } label: {
+                        Label("切换直播间", systemImage: "arrow.left.arrow.right")
+                    }
+                }
                 if let url = roomWebURL {
                     Button("打开直播间") { UIApplication.shared.open(url) }
                     ShareLink(item: url, label: { Label("分享", systemImage: "square.and.arrow.up") })
@@ -297,6 +350,15 @@ struct LiveRoomView: View {
 
     private var playerArea: some View {
         ZStack {
+            // The incoming room, sliding in behind the current
+            // picture while a switch drag is in progress (Pure
+            // Live's RoomSwipePreview: the preview sits at
+            // offset < 0 ? height + offset : offset - height).
+            if let target = swipeTarget, swipeOffset != 0 {
+                RoomSwipePreview(room: target, showsReleaseHint: abs(swipeOffset) >= videoSize.height / 3)
+                    .offset(y: RoomSwipe.previewTop(offset: swipeOffset, height: videoSize.height))
+            }
+            ZStack {
             PlayerContainerView(service: playerService, active: !isFullscreen)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .background(.black)
@@ -340,7 +402,7 @@ struct LiveRoomView: View {
             }
             if let error = loadError {
                 RoomPlaceholder(icon: "exclamationmark.triangle", message: error) {
-                    Task { await enterRoom() }
+                    Task { await enterRoom(currentRoom) }
                 }
             } else if case .failed(let message) = playerService.state {
                 RoomPlaceholder(icon: "exclamationmark.triangle", message: message) {
@@ -369,7 +431,7 @@ struct LiveRoomView: View {
                     title: displayRoom.title,
                     subtitle: "\(displayRoom.anchorName) · \(displayRoom.platform.displayName)",
                     isFullscreen: false,
-                    isFavorite: favoritesStore.isFavorite(room),
+                    isFavorite: favoritesStore.isFavorite(currentRoom),
                     danmakuEnabled: settingsStore.danmakuEnabled,
                     videoFill: videoFill,
                     qualityText: currentQualityText,
@@ -428,7 +490,10 @@ struct LiveRoomView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .allowsHitTesting(false)
             }
+            }
+            .offset(y: swipeOffset)
         }
+        .clipped()
         .contentShape(Rectangle())
         .onGeometryChange(for: CGSize.self) { $0.size } action: { videoSize = $0 }
         .onTapGesture(count: 1) { handleVideoTap() }
@@ -439,7 +504,7 @@ struct LiveRoomView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 8)
                 .onChanged { value in handleVideoDragChanged(value) }
-                .onEnded { _ in handleVideoDragEnded() }
+                .onEnded { value in handleVideoDragEnded(value) }
         )
     }
 
@@ -509,7 +574,7 @@ struct LiveRoomView: View {
     /// 直播回放 tab — the other 29 show no replay UI at all.
     private var danmakuTabTitles: [String] {
         var titles = ["弹幕列表", "Super Chat", "弹幕设置", "屏蔽列表"]
-        if ReplayService.supportsReplay(room.platform) { titles.append("直播回放") }
+        if ReplayService.supportsReplay(currentRoom.platform) { titles.append("直播回放") }
         return titles
     }
 
@@ -568,7 +633,7 @@ struct LiveRoomView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 6) {
                             ForEach(visibleDanmaku) { item in
-                                DanmakuListRow(item: item, platform: room.platform)
+                                DanmakuListRow(item: item, platform: currentRoom.platform)
                                     .id(item.id)
                                     .contextMenu {
                                         if item.user != "我" && !settingsStore.blockedUsers.contains(item.user) {
@@ -694,13 +759,13 @@ struct LiveRoomView: View {
     }
 
     private func loadReplayIfNeeded() {
-        guard ReplayService.supportsReplay(room.platform), replayAuthorID == nil, !replayLoading else { return }
+        guard ReplayService.supportsReplay(currentRoom.platform), replayAuthorID == nil, !replayLoading else { return }
         replayLoading = true
         replayError = nil
         Task {
             do {
-                let authorID = try await ReplayService.authorID(platform: room.platform, roomID: room.roomID)
-                let page = try await ReplayService.list(platform: room.platform, authorID: authorID, page: 1)
+                let authorID = try await ReplayService.authorID(platform: currentRoom.platform, roomID: currentRoom.roomID)
+                let page = try await ReplayService.list(platform: currentRoom.platform, authorID: authorID, page: 1)
                 replayAuthorID = authorID
                 replayRecordings = page.recordings
                 replayPage = 1
@@ -717,7 +782,7 @@ struct LiveRoomView: View {
         replayLoading = true
         Task {
             do {
-                let page = try await ReplayService.list(platform: room.platform, authorID: authorID, page: replayPage + 1)
+                let page = try await ReplayService.list(platform: currentRoom.platform, authorID: authorID, page: replayPage + 1)
                 replayRecordings += page.recordings
                 replayPage += 1
                 replayHasMore = page.hasMore
@@ -872,12 +937,30 @@ struct LiveRoomView: View {
                 brightness: UIScreen.main.brightness,
                 volume: AVAudioSession.sharedInstance().outputVolume
             )
+            // A drag starting in the picture's middle third is a
+            // room switch (Pure Live's RoomSwipeController), not
+            // brightness/volume — but only when the playlist has
+            // another room and no switch is running.
+            if let playlist = playlist, playlist.swipeable, !isSwitching,
+               value.startLocation.x >= videoSize.width / 3,
+               value.startLocation.x <= videoSize.width * 2 / 3 {
+                swipeDragActive = true
+            }
         }
         guard let start = dragStart else { return }
         if abs(value.translation.height) > 8 || abs(value.translation.width) > 8 {
             dragActive = true
         }
         guard dragActive else { return }
+        if swipeDragActive {
+            // The picture follows the finger 1:1, clamped to its
+            // own height; the target is the neighbour in the swipe
+            // direction (up next, down previous).
+            let height = videoSize.height > 0 ? videoSize.height : 1
+            swipeOffset = min(max(value.translation.height, -height), height)
+            swipeTarget = RoomSwipe.target(playlist: playlist, offset: swipeOffset)
+            return
+        }
         // Vertical drag: left half brightness, right half volume.
         let height = videoSize.height > 0 ? videoSize.height : 1
         let delta = -value.translation.height / height
@@ -892,9 +975,32 @@ struct LiveRoomView: View {
         }
     }
 
-    private func handleVideoDragEnded() {
+    private func handleVideoDragEnded(_ value: DragGesture.Value) {
         dragStart = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { dragActive = false }
+        guard swipeDragActive else { return }
+        swipeDragActive = false
+        let height = videoSize.height > 0 ? videoSize.height : 1
+        if RoomSwipe.shouldCommit(offset: swipeOffset, height: height, predictedEnd: value.predictedEndTranslation.height),
+           let target = swipeTarget {
+            // Slide the picture the rest of the way out, then switch.
+            let direction: CGFloat = swipeOffset < 0 ? -1 : 1
+            withAnimation(.easeOut(duration: 0.18)) {
+                swipeOffset = direction * height
+            }
+            let targetRoom = target
+            swipeCommitTask?.cancel()
+            swipeCommitTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled else { return }
+                switchRoom(to: targetRoom)
+            }
+        } else {
+            withAnimation(.spring()) {
+                swipeOffset = 0
+                swipeTarget = nil
+            }
+        }
     }
 
     private func showControlsTemporarily() {
@@ -947,53 +1053,53 @@ struct LiveRoomView: View {
         // by uid (its URL needs live_id, which the adapter does
         // not expose on the room), so it returns nil and the
         // "用浏览器打开" item stays hidden.
-        switch room.platform {
-        case .bilibili: URL(string: "https://live.bilibili.com/\(room.roomID)")
-        case .douyu: URL(string: "https://www.douyu.com/\(room.roomID)")
-        case .huya: URL(string: "https://www.huya.com/\(room.roomID)")
-        case .douyin: URL(string: "https://live.douyin.com/\(room.roomID)")
-        case .kuaishou: URL(string: "https://live.kuaishou.com/u/\(room.roomID)")
-        case .cc: URL(string: "https://cc.163.com/\(room.roomID)/")
-        case .twitch: URL(string: "https://www.twitch.tv/\(room.roomID)")
-        case .soop: URL(string: "https://play.sooplive.co.kr/\(room.roomID)")
-        case .yy: URL(string: "https://www.yy.com/\(room.roomID)")
-        case .acfun: URL(string: "https://live.acfun.cn/live/\(room.roomID)")
-        case .picarto: URL(string: "https://picarto.tv/\(room.roomID)")
-        case .twitcasting: URL(string: "https://twitcasting.tv/\(room.roomID)")
-        case .missevan: URL(string: "https://fm.missevan.com/live/\(room.roomID)")
+        switch currentRoom.platform {
+        case .bilibili: URL(string: "https://live.bilibili.com/\(currentRoom.roomID)")
+        case .douyu: URL(string: "https://www.douyu.com/\(currentRoom.roomID)")
+        case .huya: URL(string: "https://www.huya.com/\(currentRoom.roomID)")
+        case .douyin: URL(string: "https://live.douyin.com/\(currentRoom.roomID)")
+        case .kuaishou: URL(string: "https://live.kuaishou.com/u/\(currentRoom.roomID)")
+        case .cc: URL(string: "https://cc.163.com/\(currentRoom.roomID)/")
+        case .twitch: URL(string: "https://www.twitch.tv/\(currentRoom.roomID)")
+        case .soop: URL(string: "https://play.sooplive.co.kr/\(currentRoom.roomID)")
+        case .yy: URL(string: "https://www.yy.com/\(currentRoom.roomID)")
+        case .acfun: URL(string: "https://live.acfun.cn/live/\(currentRoom.roomID)")
+        case .picarto: URL(string: "https://picarto.tv/\(currentRoom.roomID)")
+        case .twitcasting: URL(string: "https://twitcasting.tv/\(currentRoom.roomID)")
+        case .missevan: URL(string: "https://fm.missevan.com/live/\(currentRoom.roomID)")
         case .inke: nil
-        case .kilakila: URL(string: "https://live.kilakila.cn/zhubo/\(room.roomID)")
-        case .xiaohongshu: URL(string: "https://www.xiaohongshu.com/livestream/\(room.roomID)")
-        case .niconico: URL(string: "https://live.nicovideo.jp/watch/\(room.roomID)")
-        case .weibo: URL(string: "https://weibo.com/l/wblive/p/show/\(room.roomID)")
-        case .showroom: URL(string: "https://www.showroom-live.com/room/profile?room_id=\(room.roomID)")
-        case .chzzk: URL(string: "https://chzzk.naver.com/live/\(room.roomID)")
-        case .liveme: URL(string: "https://www.liveme.com/livehot/streaming/\(room.roomID)")
-        case .tiktok: URL(string: "https://www.tiktok.com/@\(room.roomID)/live")
-        case .youtube: URL(string: "https://www.youtube.com/watch?v=\(room.roomID)")
-        case .bigo: URL(string: "https://www.bigo.tv/\(room.roomID)")
-        case .pandalive: URL(string: "https://www.pandalive.co.kr/live/play/\(room.roomID)")
-        case .fc2live: URL(string: "https://live.fc2.com/\(room.roomID)/")
-        case .steambroadcast: URL(string: "https://steamcommunity.com/broadcast/watch/\(room.roomID)")
-        case .jdlive: URL(string: "https://lives.jd.com/#/\(room.roomID)")
-        case .kugoulive: URL(string: "https://fanxing.kugou.com/\(room.roomID)")
-        case .baidulive: URL(string: "https://live.baidu.com/m/room/\(room.roomID)")
-        case .sixroom: URL(string: "https://v.6.cn/\(room.roomID)")
-        case .looklive: URL(string: "https://look.163.com/live?id=\(room.roomID)")
-        case .seventeenlive: URL(string: "https://17.live/en/live/\(room.roomID)")
-        case .kick: URL(string: "https://kick.com/\(room.roomID)")
+        case .kilakila: URL(string: "https://live.kilakila.cn/zhubo/\(currentRoom.roomID)")
+        case .xiaohongshu: URL(string: "https://www.xiaohongshu.com/livestream/\(currentRoom.roomID)")
+        case .niconico: URL(string: "https://live.nicovideo.jp/watch/\(currentRoom.roomID)")
+        case .weibo: URL(string: "https://weibo.com/l/wblive/p/show/\(currentRoom.roomID)")
+        case .showroom: URL(string: "https://www.showroom-live.com/room/profile?room_id=\(currentRoom.roomID)")
+        case .chzzk: URL(string: "https://chzzk.naver.com/live/\(currentRoom.roomID)")
+        case .liveme: URL(string: "https://www.liveme.com/livehot/streaming/\(currentRoom.roomID)")
+        case .tiktok: URL(string: "https://www.tiktok.com/@\(currentRoom.roomID)/live")
+        case .youtube: URL(string: "https://www.youtube.com/watch?v=\(currentRoom.roomID)")
+        case .bigo: URL(string: "https://www.bigo.tv/\(currentRoom.roomID)")
+        case .pandalive: URL(string: "https://www.pandalive.co.kr/live/play/\(currentRoom.roomID)")
+        case .fc2live: URL(string: "https://live.fc2.com/\(currentRoom.roomID)/")
+        case .steambroadcast: URL(string: "https://steamcommunity.com/broadcast/watch/\(currentRoom.roomID)")
+        case .jdlive: URL(string: "https://lives.jd.com/#/\(currentRoom.roomID)")
+        case .kugoulive: URL(string: "https://fanxing.kugou.com/\(currentRoom.roomID)")
+        case .baidulive: URL(string: "https://live.baidu.com/m/room/\(currentRoom.roomID)")
+        case .sixroom: URL(string: "https://v.6.cn/\(currentRoom.roomID)")
+        case .looklive: URL(string: "https://look.163.com/live?id=\(currentRoom.roomID)")
+        case .seventeenlive: URL(string: "https://17.live/en/live/\(currentRoom.roomID)")
+        case .kick: URL(string: "https://kick.com/\(currentRoom.roomID)")
         }
     }
 
     /// Favorite toggle with feedback (HAoMusic: every toggle toasts).
     private func toggleFavorite() {
-        let nowFavorite = !favoritesStore.isFavorite(room)
-        favoritesStore.toggle(room)
+        let nowFavorite = !favoritesStore.isFavorite(currentRoom)
+        favoritesStore.toggle(currentRoom)
         ToastCenter.shared.show(nowFavorite ? "已收藏" : "已取消收藏")
     }
 
     private func localItem(text: String) -> DanmakuItem {
-        DanmakuItem(roomID: room.roomID, user: "我", text: text)
+        DanmakuItem(roomID: currentRoom.roomID, user: "我", text: text)
     }
 
     /// The engine for this room: blocklists and limits from Settings.
@@ -1006,13 +1112,16 @@ struct LiveRoomView: View {
         )
     }
 
-    private func enterRoom() async {
-        historyStore.record(room)
+    /// Enters `newRoom`: records history, fetches its detail and
+    /// streams, and opens the player — whose `open` tears the old
+    /// engines down first, so a switch needs no explicit stop.
+    private func enterRoom(_ newRoom: LiveRoom) async {
+        historyStore.record(newRoom)
         brightnessAtEntry = UIScreen.main.brightness
         danmakuTask?.cancel()
         danmakuTask = nil
         danmakuEngine = makeDanmakuEngine()
-        guard let site = SiteRegistry.site(for: room.platform) else {
+        guard let site = SiteRegistry.site(for: newRoom.platform) else {
             loadError = "该平台暂未接入"
             return
         }
@@ -1021,17 +1130,17 @@ struct LiveRoomView: View {
         // host / viewers / live status as the platform reports
         // them now. The list copy stays if the fetch fails.
         Task {
-            if let detail = try? await site.roomDetail(roomID: room.roomID) {
+            if let detail = try? await site.roomDetail(roomID: newRoom.roomID) {
                 detailRoom = detail
             }
         }
         // Fresh signed URLs per engine in the sweep (Pure Live's
         // onEngineFallbackSources).
         playerService.sourceRefresh = {
-            (try? await site.playURLs(room: room)) ?? []
+            (try? await site.playURLs(room: newRoom)) ?? []
         }
         do {
-            streams = try await site.playURLs(room: room)
+            streams = try await site.playURLs(room: newRoom)
             loadError = nil
             // Pure Live applies a separate cellular default quality;
             // the hwdec mode applies when the engine is created.
@@ -1050,7 +1159,72 @@ struct LiveRoomView: View {
             loadError = error.localizedDescription
             playerService.open(streams: [], preferredQuality: nil, preferredLine: nil)
         }
-        startDanmakuLoop(site: site)
+        startDanmakuLoop(site: site, room: newRoom)
+    }
+
+    /// Switches to `newRoom` on the same page (Pure Live's
+    /// `_switchRoom`): ends the old room's held session, clears the
+    /// old room's state, and enters the new room. A switch asked
+    /// for while one is running waits its turn — only the last one
+    /// starts (the ref queues swipes the same way). The sleep timer
+    /// is page-level, so it keeps running across the switch.
+    private func switchRoom(to newRoom: LiveRoom) {
+        guard newRoom.id != currentRoom.id else { return }
+        if isSwitching {
+            pendingSwitch = newRoom
+            return
+        }
+        isSwitching = true
+        switchTask?.cancel()
+        swipeCommitTask?.cancel()
+        swipeCommitTask = nil
+        // Close the old room's held playback session (niconico
+        // seat / FC2 control): the grant dies with it.
+        playbackSite?.endPlaybackSession()
+        playbackSite = nil
+        detailRoom = nil
+        streams = []
+        loadError = nil
+        visibleDanmaku = []
+        danmakuEngine = makeDanmakuEngine()
+        // Replay state belongs to the old room; a replay never
+        // carries across a switch.
+        replayAuthorID = nil
+        replayRecordings = []
+        replayPage = 1
+        replayHasMore = false
+        replayLoading = false
+        replayError = nil
+        replayResolvingID = nil
+        replayStreams = []
+        replayPartPicker = nil
+        swipeOffset = 0
+        swipeTarget = nil
+        swipeDragActive = false
+        // The playlist's index follows the room, so the next swipe
+        // starts from the room just opened (the panel already
+        // rebuilt the playlist from its group; rebuilding here
+        // from the same rooms is a no-op).
+        if let rooms = playlist?.rooms {
+            playlist = RoomPlaylist(rooms, current: newRoom)
+        }
+        currentRoom = newRoom
+        switchTask = Task { @MainActor in
+            await enterRoom(newRoom)
+            isSwitching = false
+            if let pending = pendingSwitch {
+                pendingSwitch = nil
+                switchRoom(to: pending)
+            }
+        }
+    }
+
+    /// Whether the header menu shows "切换直播间": the playlist has
+    /// another room, or another history room, or a live follow.
+    private var isSwitchable: Bool {
+        if playlist?.swipeable == true { return true }
+        if historyStore.entries.contains(where: { $0.room.id != currentRoom.id }) { return true }
+        return favoritesStore.entries.contains { $0.room.isLive && $0.room.id != currentRoom.id }
     }
 
     /// Feeds live danmaku into the overlay and the list tab. When
@@ -1061,7 +1235,7 @@ struct LiveRoomView: View {
     /// room does not end the stream — the channel just blocks — so
     /// a restart only ever follows a real disconnect. Leaving the
     /// room cancels the task and stops the retries.
-    private func startDanmakuLoop(site: any LiveSite) {
+    private func startDanmakuLoop(site: any LiveSite, room: LiveRoom) {
         danmakuTask = Task { @MainActor in
             var delay: Double = 2
             while !Task.isCancelled {
@@ -1584,6 +1758,12 @@ struct FullscreenPlayerView: View {
     var onSelectQuality: (PlayStream) -> Void
     var onSendLocalDanmaku: (String) -> Void
     var onClose: () -> Void
+    /// The room's swipe playlist (nil for the toolbox link) and
+    /// whether a switch is already running; `onSwipeTo` switches
+    /// rooms on the parent page (same handler as the panel pick).
+    var playlist: RoomPlaylist? = nil
+    var isSwitching = false
+    var onSwipeTo: (LiveRoom) -> Void = { _ in }
 
     @State private var showingQualityPicker = false
     @State private var showControls = true
@@ -1597,8 +1777,21 @@ struct FullscreenPlayerView: View {
     @State private var videoSize = CGSize.zero
     @State private var composerText = ""
 
+    /// Room-switch swipe state: same shape as the inline player.
+    @State private var swipeOffset: CGFloat = 0
+    @State private var swipeTarget: LiveRoom?
+    @State private var swipeDragActive = false
+    @State private var swipeCommitTask: Task<Void, Never>?
+
     var body: some View {
         ZStack {
+            // The incoming room, sliding in behind the current
+            // picture while a switch drag is in progress.
+            if let target = swipeTarget, swipeOffset != 0 {
+                RoomSwipePreview(room: target, showsReleaseHint: abs(swipeOffset) >= videoSize.height / 3)
+                    .offset(y: RoomSwipe.previewTop(offset: swipeOffset, height: videoSize.height))
+            }
+            ZStack {
             Color.black.ignoresSafeArea()
             PlayerContainerView(service: playerService, active: true)
                 .ignoresSafeArea()
@@ -1734,7 +1927,10 @@ struct FullscreenPlayerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .allowsHitTesting(false)
             }
+            }
+            .offset(y: swipeOffset)
         }
+        .clipped()
         .contentShape(Rectangle())
         .onGeometryChange(for: CGSize.self) { $0.size } action: { videoSize = $0 }
         .onTapGesture(count: 1) { handleVideoTap() }
@@ -1745,7 +1941,7 @@ struct FullscreenPlayerView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 8)
                 .onChanged { value in handleVideoDragChanged(value) }
-                .onEnded { _ in handleVideoDragEnded() }
+                .onEnded { value in handleVideoDragEnded(value) }
         )
         .sheet(isPresented: $showingQualityPicker) {
             QualityPickerView(streams: streams, selectedStream: playerService.currentStream, onSelect: onSelectQuality)
@@ -1788,12 +1984,24 @@ struct FullscreenPlayerView: View {
                 brightness: UIScreen.main.brightness,
                 volume: AVAudioSession.sharedInstance().outputVolume
             )
+            // Middle-third drag = room switch (same rule as inline).
+            if let playlist = playlist, playlist.swipeable, !isSwitching,
+               value.startLocation.x >= videoSize.width / 3,
+               value.startLocation.x <= videoSize.width * 2 / 3 {
+                swipeDragActive = true
+            }
         }
         guard let start = dragStart else { return }
         if abs(value.translation.height) > 8 || abs(value.translation.width) > 8 {
             dragActive = true
         }
         guard dragActive else { return }
+        if swipeDragActive {
+            let height = videoSize.height > 0 ? videoSize.height : 1
+            swipeOffset = min(max(value.translation.height, -height), height)
+            swipeTarget = RoomSwipe.target(playlist: playlist, offset: swipeOffset)
+            return
+        }
         let height = videoSize.height > 0 ? videoSize.height : 1
         let delta = -value.translation.height / height
         if start.x < videoSize.width / 2 {
@@ -1807,9 +2015,31 @@ struct FullscreenPlayerView: View {
         }
     }
 
-    private func handleVideoDragEnded() {
+    private func handleVideoDragEnded(_ value: DragGesture.Value) {
         dragStart = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { dragActive = false }
+        guard swipeDragActive else { return }
+        swipeDragActive = false
+        let height = videoSize.height > 0 ? videoSize.height : 1
+        if RoomSwipe.shouldCommit(offset: swipeOffset, height: height, predictedEnd: value.predictedEndTranslation.height),
+           let target = swipeTarget {
+            let direction: CGFloat = swipeOffset < 0 ? -1 : 1
+            withAnimation(.easeOut(duration: 0.18)) {
+                swipeOffset = direction * height
+            }
+            let targetRoom = target
+            swipeCommitTask?.cancel()
+            swipeCommitTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled else { return }
+                onSwipeTo(targetRoom)
+            }
+        } else {
+            withAnimation(.spring()) {
+                swipeOffset = 0
+                swipeTarget = nil
+            }
+        }
     }
 
     private func showControlsTemporarily() {

@@ -142,6 +142,14 @@
 		1F4A9C02D7E511AA88B0C3DD = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WallpaperBackground.swift; sourceTree = "<group>"; };
 		1F4A9C02D7E511AA88B0C3DE = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3DD; };
 		1F5B8C03D7E511AA88B0C3F2 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilledTextFieldStyle.swift; sourceTree = "<group>"; };
+		1F5B8C03D7E511AA88B0C3F4 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisclaimerView.swift; sourceTree = "<group>"; };
+		1F5B8C03D7E511AA88B0C3F5 = {isa = PBXBuildFile; fileRef = 1F5B8C03D7E511AA88B0C3F4; };
+		1F5B8C03D7E511AA88B0C3F6 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomPlaylist.swift; sourceTree = "<group>"; };
+		1F5B8C03D7E511AA88B0C3F7 = {isa = PBXBuildFile; fileRef = 1F5B8C03D7E511AA88B0C3F6; };
+		1F5B8C03D7E511AA88B0C3F8 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomSwitchPanel.swift; sourceTree = "<group>"; };
+		1F5B8C03D7E511AA88B0C3F9 = {isa = PBXBuildFile; fileRef = 1F5B8C03D7E511AA88B0C3F8; };
+		1F5B8C03D7E511AA88B0C3FA = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomSwipe.swift; sourceTree = "<group>"; };
+		1F5B8C03D7E511AA88B0C3FB = {isa = PBXBuildFile; fileRef = 1F5B8C03D7E511AA88B0C3FA; };
 		1F5B8C03D7E511AA88B0C3F3 = {isa = PBXBuildFile; fileRef = 1F5B8C03D7E511AA88B0C3F2; };
 		2309B3716923971CC587AAC9 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignTokens.swift; sourceTree = "<group>"; };
 		D45767DE9BE5EFBAF1322F33 = {isa = PBXBuildFile; fileRef = 2309B3716923971CC587AAC9; };
@@ -270,6 +278,7 @@
 				7C6F785F9183F553C1321CB5,
 				CC4293B3599F4EB73127A528,
 				E6BBFAAAA57BCBBA269A0627,
+				1F5B8C03D7E511AA88B0C3F6,
 			);
 			name = Models;
 			path = Models;
@@ -458,6 +467,8 @@
 				9E0C475DFB03D0E58115FBF6,
 				11533A1166409B1AFFA444E4,
 				1F4A9C02D7E511AA88B0C3D7,
+				1F5B8C03D7E511AA88B0C3F8,
+				1F5B8C03D7E511AA88B0C3FA,
 			);
 			name = Room;
 			path = Room;
@@ -480,6 +491,7 @@
 				1F4A9C02D7E511AA88B0C3D5,
 				1F4A9C02D7E511AA88B0C3DF,
 				1F4A9C02D7E511AA88B0C3E8,
+				1F5B8C03D7E511AA88B0C3F4,
 			);
 			name = Settings;
 			path = Settings;
@@ -622,6 +634,10 @@
 				8209D3F5A6F84A50E183D1C4,
 				5B33481624F92B96350984A9,
 				1F4A9C02D7E511AA88B0C3D2,
+				1F5B8C03D7E511AA88B0C3F5,
+				1F5B8C03D7E511AA88B0C3F7,
+				1F5B8C03D7E511AA88B0C3F9,
+				1F5B8C03D7E511AA88B0C3FB,
 				1F4A9C02D7E511AA88B0C3D6,
 				1F4A9C02D7E511AA88B0C3E0,
 				1F4A9C02D7E511AA88B0C3E9,

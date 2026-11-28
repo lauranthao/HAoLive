@@ -245,7 +245,7 @@ struct SearchView: View {
     private var resultsList: some View {
         List {
             ForEach(visibleResults) { room in
-                Button { presentRoom?(room) } label: {
+                Button { presentRoom?(room, visibleResults) } label: {
                     if kind == .rooms {
                         RoomCard(room: room)
                     } else {

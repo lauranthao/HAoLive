@@ -34,7 +34,7 @@ struct CategoryRoomsView: View {
                 ContentUnavailableView("这个分区暂无房间", systemImage: "square.grid.2x2")
                     .padding(.top, HaoLiveDesign.emptyStateTopPadding)
             } else {
-                RoomGrid(rooms: rooms) { room in presentRoom?(room) }
+                RoomGrid(rooms: rooms) { room in presentRoom?(room, rooms) }
                     .padding(HaoLiveDesign.pagePadding)
                 if isLoadingMore {
                     ProgressView().padding(.vertical, 16)

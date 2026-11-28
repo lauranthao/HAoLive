@@ -24,7 +24,7 @@ private struct PresentRoomKey: EnvironmentKey {
     // RootTabView on the main thread. (Same fix as the top-level
     // `var` trap: nonisolated(unsafe), not a @Sendable annotation —
     // the closure captures a Binding, which must stay plain.)
-    nonisolated(unsafe) static let defaultValue: ((LiveRoom) -> Void)? = nil
+    nonisolated(unsafe) static let defaultValue: ((LiveRoom, [LiveRoom]?) -> Void)? = nil
 }
 
 extension EnvironmentValues {
@@ -36,8 +36,11 @@ extension EnvironmentValues {
         set { self[RoomTransitionNamespaceKey.self] = newValue }
     }
 
-    /// Opens a room as a full-screen cover. Nil outside RootTabView.
-    var presentRoom: ((LiveRoom) -> Void)? {
+    /// Opens a room as a full-screen cover. The second argument is
+    /// the list the room was opened from, in that page's order (nil
+    /// when there is no list — the toolbox link): it becomes the
+    /// room's swipe playlist. Nil outside RootTabView.
+    var presentRoom: ((LiveRoom, [LiveRoom]?) -> Void)? {
         get { self[PresentRoomKey.self] }
         set { self[PresentRoomKey.self] = newValue }
     }

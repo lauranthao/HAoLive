@@ -108,7 +108,7 @@ struct FavoritesView: View {
                 }
                 LazyVGrid(columns: columns, spacing: HaoLiveDesign.gridSpacing) {
                     ForEach(Array(filteredEntries.prefix(visibleCount))) { entry in
-                        Button { presentRoom?(entry.room) } label: {
+                        Button { presentRoom?(entry.room, filteredEntries.map(\.room)) } label: {
                             RoomCard(room: entry.room)
                         }
                         .buttonStyle(.interactiveCard)

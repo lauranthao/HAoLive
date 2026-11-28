@@ -36,7 +36,7 @@ struct HotView: View {
                 ContentUnavailableView("暂无推荐", systemImage: "flame")
                     .padding(.top, HaoLiveDesign.emptyStateTopPadding)
             } else {
-                RoomGrid(rooms: rooms) { room in presentRoom?(room) }
+                RoomGrid(rooms: rooms) { room in presentRoom?(room, rooms) }
                     .padding(HaoLiveDesign.pagePadding)
                 loadMoreFooter
             }
