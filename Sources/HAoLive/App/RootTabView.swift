@@ -24,6 +24,13 @@ struct RootTabView: View {
     @State private var historyPath = NavigationPath()
     @State private var showingSettings = false
 
+    /// The room open as a full-screen cover (HAo Music's player
+    /// shape: swipe down to close, zoom back to the card it came
+    /// from). The namespace is the zoom's source anchor; the cards
+    /// read it from the environment.
+    @Namespace private var roomTransition
+    @State private var presentedRoom: LiveRoom?
+
     var body: some View {
         TabView(selection: $selectedTab) {
             NavigationStack(path: $favoritesPath) {
@@ -74,6 +81,17 @@ struct RootTabView: View {
         .sheet(isPresented: $updater.showSheet) {
             LiveUpdaterSheet()
         }
+        // The room cover: swipe down (or the header's chevron) to
+        // close; on iOS 18+ it zooms back to the card it came from.
+        // The room already closes itself with dismiss() and cleans
+        // up in onDisappear, so no close plumbing is needed here.
+        .fullScreenCover(item: $presentedRoom) { room in
+            roomCover(room)
+        }
+        .environment(\.roomTransitionNamespace, roomTransition)
+        .environment(\.presentRoom, { [binding = $presentedRoom] room in
+            binding.wrappedValue = room
+        })
         // HAoMusic's top toast overlay (same spot, same animation).
         .overlay(alignment: .top) {
             if let toast = toasts.current {
@@ -84,6 +102,19 @@ struct RootTabView: View {
         }
         .animation(.spring(duration: 0.3), value: toasts.current)
         .environmentObject(toasts)
+    }
+
+    /// The room as a full-screen cover. iOS 18+ zooms it in from
+    /// (and back to) the card; iOS 17 gets the plain cover, whose
+    /// system swipe-down still closes it.
+    @ViewBuilder
+    private func roomCover(_ room: LiveRoom) -> some View {
+        if #available(iOS 18.0, *) {
+            LiveRoomView(room: room)
+                .navigationTransition(.zoom(sourceID: room.id, in: roomTransition))
+        } else {
+            LiveRoomView(room: room)
+        }
     }
 
     /// HAoMusic's popToRoot: tapping the selected tab clears that

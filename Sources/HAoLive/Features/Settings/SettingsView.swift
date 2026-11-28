@@ -7,10 +7,10 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var historyStore: HistoryStore
+    @Environment(\.presentRoom) private var presentRoom
 
     @State private var newKeyword = ""
     @State private var toolboxLink = ""
-    @State private var toolboxRoom: LiveRoom?
     @State private var toolboxMessage: String?
     @State private var isFetchingStreamLink = false
     @StateObject private var updater = LiveUpdater.shared
@@ -164,9 +164,6 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("设置")
-        .navigationDestination(item: $toolboxRoom) { room in
-            LiveRoomView(room: room)
-        }
     }
 
     // MARK: - Update check (HAo Music's in-app updater, ported)
@@ -176,7 +173,7 @@ struct SettingsView: View {
     /// launch-time check can surface it from any tab.
     private var updateRow: some View {
         HStack {
-            Text("检查更新")
+            Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
             Spacer()
             switch updater.phase {
             case .idle:
@@ -234,7 +231,7 @@ struct SettingsView: View {
                 return
             }
             toolboxMessage = nil
-            toolboxRoom = room
+            presentRoom?(room)
         }
     }
 

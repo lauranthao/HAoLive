@@ -8,6 +8,7 @@ import SwiftUI
 
 struct HistoryView: View {
     @EnvironmentObject private var historyStore: HistoryStore
+    @Environment(\.presentRoom) private var presentRoom
 
     @State private var visibleCount = 30
     @State private var showingClearConfirm = false
@@ -23,8 +24,10 @@ struct HistoryView: View {
             if !historyStore.entries.isEmpty {
                 Section("观看历史") {
                     ForEach(visibleEntries) { entry in
-                        NavigationLink(value: entry.room) {
-                            HStack {
+                        Button { presentRoom?(entry.room) } label: {
+                            HStack(spacing: 12) {
+                                CoverImage(url: entry.room.coverURL)
+                                    .frame(width: 96)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.room.title).lineLimit(1)
                                     Text("\(entry.room.anchorName) · \(entry.room.platform.displayName)")
@@ -37,6 +40,7 @@ struct HistoryView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
+                        .buttonStyle(.plain)
                     }
                     .onDelete { offsets in
                         for index in offsets {
@@ -48,6 +52,10 @@ struct HistoryView: View {
                             .font(.subheadline)
                             .frame(maxWidth: .infinity)
                     }
+                }
+                Section {
+                    Button("清空历史", role: .destructive) { showingClearConfirm = true }
+                        .frame(maxWidth: .infinity)
                 }
             } else {
                 Section {
@@ -61,16 +69,6 @@ struct HistoryView: View {
             }
         }
         .navigationTitle("历史")
-        .navigationDestination(for: LiveRoom.self) { room in
-            LiveRoomView(room: room)
-        }
-        .toolbar {
-            if !historyStore.entries.isEmpty {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("清空历史") { showingClearConfirm = true }
-                }
-            }
-        }
         // Destructive actions confirm first (HAoMusic: delete
         // actions always ask), then toast the result.
         .alert("清空历史？", isPresented: $showingClearConfirm) {

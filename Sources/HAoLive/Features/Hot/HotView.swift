@@ -7,6 +7,8 @@
 import SwiftUI
 
 struct HotView: View {
+    @Environment(\.presentRoom) private var presentRoom
+
     @State private var selectedPlatform: LivePlatform?
     @State private var rooms: [LiveRoom] = []
     @State private var page = 1
@@ -34,16 +36,13 @@ struct HotView: View {
                 ContentUnavailableView("暂无推荐", systemImage: "flame")
                     .padding(.top, 60)
             } else {
-                RoomGrid(rooms: rooms)
+                RoomGrid(rooms: rooms) { room in presentRoom?(room) }
                     .padding(HaoLiveDesign.pagePadding)
                 loadMoreFooter
             }
         }
         .refreshable { await load(reset: true) }
         .navigationTitle("热门")
-        .navigationDestination(for: LiveRoom.self) { room in
-            LiveRoomView(room: room)
-        }
         .task(id: selectedPlatform) { await load(reset: true) }
     }
 

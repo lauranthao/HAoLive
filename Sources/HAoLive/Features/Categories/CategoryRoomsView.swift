@@ -9,6 +9,8 @@ import SwiftUI
 struct CategoryRoomsView: View {
     let category: LiveCategory
 
+    @Environment(\.presentRoom) private var presentRoom
+
     @State private var rooms: [LiveRoom] = []
     @State private var page = 1
     @State private var canLoadMore = false
@@ -31,7 +33,7 @@ struct CategoryRoomsView: View {
                 ContentUnavailableView("这个分区暂无房间", systemImage: "square.grid.2x2")
                     .padding(.top, HaoLiveDesign.emptyStateTopPadding)
             } else {
-                RoomGrid(rooms: rooms)
+                RoomGrid(rooms: rooms) { room in presentRoom?(room) }
                     .padding(HaoLiveDesign.pagePadding)
                 if isLoadingMore {
                     ProgressView().padding(.vertical, 16)
@@ -44,9 +46,6 @@ struct CategoryRoomsView: View {
         }
         .refreshable { await loadRooms(reset: true) }
         .navigationTitle(category.name)
-        .navigationDestination(for: LiveRoom.self) { room in
-            LiveRoomView(room: room)
-        }
         .task { await loadRooms(reset: true) }
     }
 

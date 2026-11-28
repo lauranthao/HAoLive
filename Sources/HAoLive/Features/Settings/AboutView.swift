@@ -49,7 +49,9 @@ struct AboutSections<UpdateRow: View>: View {
 
             updateRow()
 
-            NavigationLink("更新日志") { ChangelogView() }
+            NavigationLink { ChangelogView() } label: {
+                Label("更新日志", systemImage: "list.bullet.rectangle")
+            }
 
             if let url = info.repositoryURL {
                 AboutLinkRow(title: "GitHub 仓库", systemImage: "chevron.left.forwardslash.chevron.right",
@@ -62,7 +64,9 @@ struct AboutSections<UpdateRow: View>: View {
                 AboutLinkRow(title: "版本发布", systemImage: "shippingbox", detail: nil, url: url)
             }
 
-            NavigationLink("开源许可与致谢") { LicensesView() }
+            NavigationLink { LicensesView() } label: {
+                Label("开源许可与致谢", systemImage: "doc.text")
+            }
 
             Button {
                 showsDisclaimer = true

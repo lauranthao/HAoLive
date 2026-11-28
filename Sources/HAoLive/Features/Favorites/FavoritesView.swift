@@ -34,6 +34,7 @@ enum FavoriteSort: String, CaseIterable {
 
 struct FavoritesView: View {
     @EnvironmentObject private var favoritesStore: FavoritesStore
+    @Environment(\.presentRoom) private var presentRoom
 
     @State private var statusTab = 0 // 0 全部, 1 在线, 2 离线
     @State private var platformFilter: LivePlatform?
@@ -107,7 +108,7 @@ struct FavoritesView: View {
                 }
                 LazyVGrid(columns: columns, spacing: HaoLiveDesign.gridSpacing) {
                     ForEach(Array(filteredEntries.prefix(visibleCount))) { entry in
-                        NavigationLink(value: entry.room) {
+                        Button { presentRoom?(entry.room) } label: {
                             RoomCard(room: entry.room)
                         }
                         .buttonStyle(.interactiveCard)
@@ -137,9 +138,6 @@ struct FavoritesView: View {
             await refresh()
         }
         .navigationTitle("收藏")
-        .navigationDestination(for: LiveRoom.self) { room in
-            LiveRoomView(room: room)
-        }
         .task { await refresh() }
         .sheet(item: $tagEditingRoom) { room in
             TagEditorSheet(

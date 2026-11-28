@@ -1,0 +1,38 @@
+// RoomPresentation.swift
+// HAo Live — how a room opens: a full-screen cover, not a push.
+// HAo Music's NowPlaying does the same (fullScreenCover +
+// navigationTransition(.zoom) from its surface, swipe down to
+// close); the room zooms back to the card it came from. iOS 17
+// gets the plain cover (no zoom API); the close button and the
+// swipe-down dismiss work on both.
+//
+// The namespace and the present action live in the environment
+// so every card, list row and the toolbox can open a room without
+// threading parameters through the tab views. RootTabView owns
+// both: the namespace and the presented room.
+
+import SwiftUI
+
+private struct RoomTransitionNamespaceKey: EnvironmentKey {
+    static let defaultValue: Namespace.ID? = nil
+}
+
+private struct PresentRoomKey: EnvironmentKey {
+    static let defaultValue: ((LiveRoom) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// The namespace for the room zoom transition. Nil outside
+    /// RootTabView (previews); cards then open without a zoom
+    /// source and the cover falls back to the standard animation.
+    var roomTransitionNamespace: Namespace.ID? {
+        get { self[RoomTransitionNamespaceKey.self] }
+        set { self[RoomTransitionNamespaceKey.self] = newValue }
+    }
+
+    /// Opens a room as a full-screen cover. Nil outside RootTabView.
+    var presentRoom: ((LiveRoom) -> Void)? {
+        get { self[PresentRoomKey.self] }
+        set { self[PresentRoomKey.self] = newValue }
+    }
+}

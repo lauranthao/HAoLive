@@ -40,6 +40,8 @@ enum LiveSearchSort: String, CaseIterable {
 }
 
 struct SearchView: View {
+    @Environment(\.presentRoom) private var presentRoom
+
     @State private var keyword = ""
     @State private var results: [LiveRoom] = []
     @State private var isSearching = false
@@ -121,9 +123,6 @@ struct SearchView: View {
             Spacer()
         }
         .navigationTitle("搜索")
-        .navigationDestination(for: LiveRoom.self) { room in
-            LiveRoomView(room: room)
-        }
     }
 
     // MARK: - Header controls
@@ -248,7 +247,7 @@ struct SearchView: View {
     private var resultsList: some View {
         List {
             ForEach(visibleResults) { room in
-                NavigationLink(value: room) {
+                Button { presentRoom?(room) } label: {
                     if kind == .rooms {
                         RoomCard(room: room)
                     } else {

@@ -107,6 +107,8 @@
 		33C5ADB9EDD44D4BEF165642 = {isa = PBXBuildFile; fileRef = 9E0C475DFB03D0E58115FBF6; };
 		11533A1166409B1AFFA444E4 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomCard.swift; sourceTree = "<group>"; };
 		CCB32786AC313A044440493E = {isa = PBXBuildFile; fileRef = 11533A1166409B1AFFA444E4; };
+		1F4A9C02D7E511AA88B0C3D7 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomPresentation.swift; sourceTree = "<group>"; };
+		1F4A9C02D7E511AA88B0C3D8 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3D7; };
 		41E2CA19008E4095446DFDD3 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		8209D3F5A6F84A50E183D1C4 = {isa = PBXBuildFile; fileRef = 41E2CA19008E4095446DFDD3; };
 		128876BA9CB203F0B32BD069 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -421,6 +423,7 @@
 			children = (
 				9E0C475DFB03D0E58115FBF6,
 				11533A1166409B1AFFA444E4,
+				1F4A9C02D7E511AA88B0C3D7,
 			);
 			name = Room;
 			path = Room;
@@ -573,6 +576,7 @@
 				D53DEE531307626270F83742,
 				33C5ADB9EDD44D4BEF165642,
 				CCB32786AC313A044440493E,
+				1F4A9C02D7E511AA88B0C3D8,
 				8209D3F5A6F84A50E183D1C4,
 				5B33481624F92B96350984A9,
 				1F4A9C02D7E511AA88B0C3D2,

@@ -66,9 +66,6 @@ struct CategoriesView: View {
         }
         .refreshable { await reload() }
         .navigationTitle("分区")
-        .navigationDestination(for: LiveRoom.self) { room in
-            LiveRoomView(room: room)
-        }
         .navigationDestination(for: LiveCategory.self) { category in
             CategoryRoomsView(category: category)
         }

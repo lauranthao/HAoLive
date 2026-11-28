@@ -151,10 +151,15 @@ struct CoverImage: View {
 struct RoomCard: View {
     let room: LiveRoom
 
+    /// The zoom source namespace (RootTabView). The cover is the
+    /// visual the room zooms back to on close; without it the
+    /// cover falls back to the standard animation.
+    @Environment(\.roomTransitionNamespace) private var roomTransitionNamespace
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topLeading) {
-                CoverImage(url: room.coverURL)
+                zoomSourceCover
                 HStack {
                     if room.isLive {
                         Text("LIVE")
@@ -200,6 +205,18 @@ struct RoomCard: View {
                     .background(Color(hex: room.platform.colorHex).opacity(0.15), in: Capsule())
                     .foregroundStyle(Color(hex: room.platform.colorHex))
             }
+        }
+    }
+
+    /// The cover as the zoom source (iOS 18+ only; the API does
+    /// not exist on iOS 17, where the cover just opens plain).
+    @ViewBuilder
+    private var zoomSourceCover: some View {
+        if #available(iOS 18.0, *), let namespace = roomTransitionNamespace {
+            CoverImage(url: room.coverURL)
+                .matchedTransitionSource(id: room.id, in: namespace)
+        } else {
+            CoverImage(url: room.coverURL)
         }
     }
 
@@ -272,7 +289,7 @@ struct RoomGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: HaoLiveDesign.gridSpacing) {
             ForEach(rooms) { room in
-                NavigationLink(value: room) {
+                Button { onSelect(room) } label: {
                     RoomCard(room: room)
                 }
                 .buttonStyle(.interactiveCard)
