@@ -110,7 +110,19 @@ final class SettingsStore: ObservableObject {
         didSet { save() }
     }
 
-    private struct Saved: Codable {
+    /// Wallpaper (HAo Music's wallpaper, ported): whether the picked
+    /// photo shows behind the tab pages, and which file it is
+    /// (relative name under Documents/wallpapers/). Default off.
+    @Published var wallpaperEnabled: Bool = false {
+        didSet { save() }
+    }
+    @Published var wallpaperCurrent: String = "" {
+        didSet { save() }
+    }
+
+    /// The persisted shape. Internal (not private): the backup
+    /// document carries it verbatim.
+    struct Saved: Codable {
         var theme: HaoLiveTheme = .system
         var preferredQuality: String = "原画"
         var preferredQualityCellular: String = "原画"
@@ -131,6 +143,8 @@ final class SettingsStore: ObservableObject {
         var blockedKeywords: [String] = []
         var blockedUsers: [String] = []
         var favoriteCategoryIDs: [String] = []
+        var wallpaperEnabled: Bool = false
+        var wallpaperCurrent: String = ""
     }
 
     private let key = "hao.live.settings.v1"
@@ -151,34 +165,13 @@ final class SettingsStore: ObservableObject {
     private func load() {
         guard let data = UserDefaults.standard.data(forKey: key),
               let decoded = try? JSONDecoder().decode(Saved.self, from: data) else { return }
-        theme = decoded.theme
-        // Build 11: the old "" default ("automatic") is replaced by
-        // wzgrx's 原画 default; an empty saved value means the user
-        // never chose, so it migrates to 原画. An explicit "auto"
-        // hwdec migrates to wzgrx's auto-safe default the same way.
-        preferredQuality = decoded.preferredQuality.isEmpty ? "原画" : decoded.preferredQuality
-        preferredQualityCellular = decoded.preferredQualityCellular.isEmpty ? "原画" : decoded.preferredQualityCellular
-        preferredLine = decoded.preferredLine
-        hwdecMode = decoded.hwdecMode == "auto" ? "auto-safe" : decoded.hwdecMode
-        showDiagnostics = decoded.showDiagnostics
-        danmakuEnabled = decoded.danmakuEnabled
-        danmakuFontSize = decoded.danmakuFontSize
-        danmakuOpacity = decoded.danmakuOpacity
-        danmakuSpeed = decoded.danmakuSpeed
-        danmakuArea = decoded.danmakuArea
-        danmakuFontWeight = decoded.danmakuFontWeight
-        danmakuLetterSpacing = decoded.danmakuLetterSpacing
-        danmakuStrokeEnabled = decoded.danmakuStrokeEnabled
-        danmakuStrokeWidth = decoded.danmakuStrokeWidth
-        danmakuMaxVisibleCount = decoded.danmakuMaxVisibleCount
-        danmakuCollapseRepeated = decoded.danmakuCollapseRepeated
-        blockedKeywords = decoded.blockedKeywords
-        blockedUsers = decoded.blockedUsers
-        favoriteCategoryIDs = decoded.favoriteCategoryIDs
+        applyBackup(decoded)
     }
 
-    private func save() {
-        let saved = Saved(
+    /// The current settings as a persistable snapshot (also what
+    /// save() writes; the backup document carries it verbatim).
+    func snapshot() -> Saved {
+        Saved(
             theme: theme,
             preferredQuality: preferredQuality,
             preferredQualityCellular: preferredQualityCellular,
@@ -198,9 +191,45 @@ final class SettingsStore: ObservableObject {
             danmakuCollapseRepeated: danmakuCollapseRepeated,
             blockedKeywords: blockedKeywords,
             blockedUsers: blockedUsers,
-            favoriteCategoryIDs: favoriteCategoryIDs
+            favoriteCategoryIDs: favoriteCategoryIDs,
+            wallpaperEnabled: wallpaperEnabled,
+            wallpaperCurrent: wallpaperCurrent
         )
-        guard let data = try? JSONEncoder().encode(saved) else { return }
+    }
+
+    /// Apply a snapshot (from disk or from a backup file). Every
+    /// field assignment saves, so the result is persisted.
+    func applyBackup(_ saved: Saved) {
+        theme = saved.theme
+        // Build 11: the old "" default ("automatic") is replaced by
+        // wzgrx's 原画 default; an empty saved value means the user
+        // never chose, so it migrates to 原画. An explicit "auto"
+        // hwdec migrates to wzgrx's auto-safe default the same way.
+        preferredQuality = saved.preferredQuality.isEmpty ? "原画" : saved.preferredQuality
+        preferredQualityCellular = saved.preferredQualityCellular.isEmpty ? "原画" : saved.preferredQualityCellular
+        preferredLine = saved.preferredLine
+        hwdecMode = saved.hwdecMode == "auto" ? "auto-safe" : saved.hwdecMode
+        showDiagnostics = saved.showDiagnostics
+        danmakuEnabled = saved.danmakuEnabled
+        danmakuFontSize = saved.danmakuFontSize
+        danmakuOpacity = saved.danmakuOpacity
+        danmakuSpeed = saved.danmakuSpeed
+        danmakuArea = saved.danmakuArea
+        danmakuFontWeight = saved.danmakuFontWeight
+        danmakuLetterSpacing = saved.danmakuLetterSpacing
+        danmakuStrokeEnabled = saved.danmakuStrokeEnabled
+        danmakuStrokeWidth = saved.danmakuStrokeWidth
+        danmakuMaxVisibleCount = saved.danmakuMaxVisibleCount
+        danmakuCollapseRepeated = saved.danmakuCollapseRepeated
+        blockedKeywords = saved.blockedKeywords
+        blockedUsers = saved.blockedUsers
+        favoriteCategoryIDs = saved.favoriteCategoryIDs
+        wallpaperEnabled = saved.wallpaperEnabled
+        wallpaperCurrent = saved.wallpaperCurrent
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(snapshot()) else { return }
         UserDefaults.standard.set(data, forKey: key)
     }
 }

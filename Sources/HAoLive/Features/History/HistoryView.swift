@@ -41,6 +41,7 @@ struct HistoryView: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
                     }
                     .onDelete { offsets in
                         for index in offsets {
@@ -51,11 +52,13 @@ struct HistoryView: View {
                         Button("加载更多") { visibleCount += pageSize }
                             .font(.subheadline)
                             .frame(maxWidth: .infinity)
+                            .listRowBackground(Color.clear)
                     }
                 }
                 Section {
                     Button("清空历史", role: .destructive) { showingClearConfirm = true }
                         .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
                 }
             } else {
                 Section {
@@ -68,6 +71,11 @@ struct HistoryView: View {
                 }
             }
         }
+        // The wallpaper shows through the tab pages: hide the
+        // List's own background (the ScrollView pages are already
+        // transparent). Plain style keeps the media rows flush.
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .navigationTitle("历史")
         // Destructive actions confirm first (HAoMusic: delete
         // actions always ask), then toast the result.

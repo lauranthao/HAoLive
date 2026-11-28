@@ -256,6 +256,7 @@ struct SearchView: View {
                 }
                 .buttonStyle(.plain)
                 .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
             if canLoadMore {
                 HStack {
@@ -268,9 +269,14 @@ struct SearchView: View {
                     Spacer()
                 }
                 .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)
+        // The wallpaper shows through the tab pages: hide the
+        // List's own background (the ScrollView pages are already
+        // transparent).
+        .scrollContentBackground(.hidden)
     }
 
     /// The selected platform's own web search page (the five

@@ -34,4 +34,10 @@ final class SearchHistoryStore: ObservableObject {
         keywords = []
         UserDefaults.standard.removeObject(forKey: key)
     }
+
+    /// Replace everything (backup restore), capped like a fresh load.
+    func replaceAll(_ newKeywords: [String]) {
+        keywords = Array(newKeywords.prefix(maxCount))
+        UserDefaults.standard.set(keywords, forKey: key)
+    }
 }

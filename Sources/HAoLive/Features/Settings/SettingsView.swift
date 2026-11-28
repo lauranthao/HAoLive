@@ -3,10 +3,12 @@
 // history retention, about. Local only; no account anywhere.
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var historyStore: HistoryStore
+    @EnvironmentObject private var favoritesStore: FavoritesStore
     @Environment(\.presentRoom) private var presentRoom
 
     @State private var newKeyword = ""
@@ -14,6 +16,15 @@ struct SettingsView: View {
     @State private var toolboxMessage: String?
     @State private var isFetchingStreamLink = false
     @StateObject private var updater = LiveUpdater.shared
+
+    // MARK: - Backup (export / import)
+    @State private var showingExporter = false
+    @State private var exportDocument: LiveBackupFileDocument?
+    @State private var showingImporter = false
+    @State private var pendingRestore: LiveBackupDocument?
+    @State private var showingRestoreConfirm = false
+    @State private var backupAlertMessage: String?
+    @State private var showingBackupAlert = false
 
     private var appVersionText: String {
         let info = Bundle.main.infoDictionary
@@ -38,6 +49,11 @@ struct SettingsView: View {
                     ForEach(HaoLiveTheme.allCases, id: \.self) { theme in
                         Text(theme.displayName).tag(theme)
                     }
+                }
+                NavigationLink {
+                    WallpaperSettingsView()
+                } label: {
+                    Label("壁纸", systemImage: "photo")
                 }
             }
 
@@ -159,11 +175,108 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("数据备份") {
+                Button("导出备份") {
+                    let document = LiveBackup.exportDocument(
+                        settings: settingsStore,
+                        favorites: favoritesStore,
+                        history: historyStore,
+                        searchHistory: SearchHistoryStore.shared
+                    )
+                    guard let data = try? LiveBackup.encode(document) else {
+                        backupAlertMessage = "导出失败，请重试。"
+                        showingBackupAlert = true
+                        return
+                    }
+                    exportDocument = LiveBackupFileDocument(data: data)
+                    showingExporter = true
+                }
+                Button("导入备份") {
+                    showingImporter = true
+                }
+                Text("备份包含收藏、历史、搜索记录和设置，存成一个 JSON 文件；导入前会先确认，导入后覆盖当前数据。壁纸照片本身不在备份里。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             AboutSections(info: aboutInfo) {
                 updateRow
             }
         }
         .navigationTitle("设置")
+        .fileExporter(
+            isPresented: $showingExporter,
+            document: exportDocument,
+            contentType: .json,
+            defaultFilename: LiveBackup.defaultFileName()
+        ) { result in
+            switch result {
+            case .success:
+                ToastCenter.shared.show("备份已保存")
+            case .failure:
+                backupAlertMessage = "导出失败，请重试。"
+                showingBackupAlert = true
+            }
+        }
+        .fileImporter(
+            isPresented: $showingImporter,
+            allowedContentTypes: [.json],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                importBackup(from: url)
+            case .failure:
+                backupAlertMessage = "无法读取这个文件。"
+                showingBackupAlert = true
+            }
+        }
+        .alert("导入备份", isPresented: $showingRestoreConfirm) {
+            Button("取消", role: .cancel) { pendingRestore = nil }
+            Button("导入并覆盖", role: .destructive) {
+                if let document = pendingRestore {
+                    LiveBackup.restore(
+                        document,
+                        settings: settingsStore,
+                        favorites: favoritesStore,
+                        history: historyStore,
+                        searchHistory: SearchHistoryStore.shared
+                    )
+                    pendingRestore = nil
+                    ToastCenter.shared.show("已恢复备份")
+                }
+            }
+        } message: {
+            Text("导入会覆盖当前所有收藏、历史、搜索记录和设置，确定吗？")
+        }
+        .alert("备份", isPresented: $showingBackupAlert) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(backupAlertMessage ?? "")
+        }
+    }
+
+    // MARK: - Backup import
+
+    /// Read a picked file, validate it fully, then ask before
+    /// anything is written (the reference validates first, then
+    /// replaces per section — a bad file never half-restores).
+    private func importBackup(from url: URL) {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            backupAlertMessage = "无法读取这个文件。"
+            showingBackupAlert = true
+            return
+        }
+        do {
+            pendingRestore = try LiveBackup.decode(data)
+            showingRestoreConfirm = true
+        } catch {
+            backupAlertMessage = error.localizedDescription
+            showingBackupAlert = true
+        }
     }
 
     // MARK: - Update check (HAo Music's in-app updater, ported)

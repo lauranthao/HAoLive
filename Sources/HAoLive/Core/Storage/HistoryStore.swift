@@ -53,6 +53,14 @@ final class HistoryStore: ObservableObject {
         save()
     }
 
+    /// Replace everything (backup restore). Pruned to the current
+    /// limit, same as a fresh load.
+    func replaceAll(_ newEntries: [HistoryEntry]) {
+        entries = newEntries
+        prune()
+        save()
+    }
+
     /// Drop everything past the count limit (0 = keep all).
     func prune() {
         guard limit > 0, entries.count > limit else { return }

@@ -57,6 +57,13 @@ final class FavoritesStore: ObservableObject {
         save()
     }
 
+    /// Replace everything (backup restore). The order in the file
+    /// is kept; the view re-checks live status on open anyway.
+    func replaceAll(_ newEntries: [FavoriteEntry]) {
+        entries = newEntries
+        save()
+    }
+
     func tags(for room: LiveRoom) -> [String] {
         entries.first { $0.room.id == room.id }?.tags ?? []
     }
