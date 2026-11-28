@@ -24,6 +24,7 @@ struct WallpaperSettingsView: View {
             Section {
                 preview
                 Toggle("使用壁纸", isOn: $settingsStore.wallpaperEnabled)
+                    .tint(HaoLiveDesign.liveRed)
                     .disabled(!hasWallpaper)
                 Text("壁纸显示在收藏、热门、分区、搜索、历史五个页面的背景中。直播间里不显示壁纸。")
                     .font(.caption)

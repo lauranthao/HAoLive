@@ -123,6 +123,8 @@
 		1F4A9C02D7E511AA88B0C3D6 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3D5; };
 		1F4A9C02D7E511AA88B0C3DF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WallpaperSettingsView.swift; sourceTree = "<group>"; };
 		1F4A9C02D7E511AA88B0C3E0 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3DF; };
+		1F4A9C02D7E511AA88B0C3E8 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupPresenter.swift; sourceTree = "<group>"; };
+		1F4A9C02D7E511AA88B0C3E9 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3E8; };
 		1F4A9C02D7E511AA88B0C3E1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayModels.swift; sourceTree = "<group>"; };
 		1F4A9C02D7E511AA88B0C3E2 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3E1; };
 		1F4A9C02D7E511AA88B0C3E3 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyuVodSigner.swift; sourceTree = "<group>"; };
@@ -472,6 +474,7 @@
 				1F4A9C02D7E511AA88B0C3D1,
 				1F4A9C02D7E511AA88B0C3D5,
 				1F4A9C02D7E511AA88B0C3DF,
+				1F4A9C02D7E511AA88B0C3E8,
 			);
 			name = Settings;
 			path = Settings;
@@ -614,6 +617,7 @@
 				1F4A9C02D7E511AA88B0C3D2,
 				1F4A9C02D7E511AA88B0C3D6,
 				1F4A9C02D7E511AA88B0C3E0,
+				1F4A9C02D7E511AA88B0C3E9,
 				1F4A9C02D7E511AA88B0C3E2,
 				1F4A9C02D7E511AA88B0C3E4,
 				1F4A9C02D7E511AA88B0C3E6,

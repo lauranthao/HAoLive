@@ -53,6 +53,13 @@ struct HAoLiveApp: App {
                 .environmentObject(favoritesStore)
                 .environmentObject(historyStore)
                 .environmentObject(settingsStore)
+                // Every button and switch in the app is the live red:
+                // one tint at the root reaches the tabs, the settings
+                // sheet and the room cover. (Build 25 used the
+                // deprecated .accentColor on the TabView — the
+                // settings sheet's 完成 stayed black and the
+                // switches stayed green.)
+                .tint(HaoLiveDesign.liveRed)
                 .preferredColorScheme(colorScheme)
                 .onAppear {
                     // Pure Live applies a separate cellular default

@@ -17,8 +17,6 @@
 // through the share/save sheet the user drives themself.
 
 import Foundation
-import SwiftUI
-import UniformTypeIdentifiers
 
 /// One backup file. Every section is optional: an older or partial
 /// file still restores the sections it has.
@@ -136,26 +134,24 @@ enum LiveBackup {
         formatter.dateFormat = "yyyyMMdd"
         return "HAoLive-备份-\(formatter.string(from: date)).json"
     }
-}
 
-/// The file the system save sheet writes: plain JSON data.
-struct LiveBackupFileDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-
-    var data: Data
-
-    init(data: Data) {
-        self.data = data
+    /// The folder backups are written to (Pure Live writes its
+    /// backups into a folder and lists them there, instead of
+    /// opening a save sheet at export time). Visible in Files
+    /// under "On My iPhone → HAo Live → 备份" (the app opts into
+    /// file sharing), and the share sheet offers it right away.
+    static var backupDirectory: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("备份")
     }
 
-    init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        self.data = data
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
+    /// Write the encoded document into the backup folder.
+    /// Returns the file URL for the share sheet.
+    static func writeToBackupFolder(_ data: Data) throws -> URL {
+        let dir = backupDirectory
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(defaultFileName())
+        try data.write(to: url, options: [.atomic])
+        return url
     }
 }

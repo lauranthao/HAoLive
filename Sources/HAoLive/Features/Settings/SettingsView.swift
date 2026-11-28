@@ -3,7 +3,6 @@
 // history retention, about. Local only; no account anywhere.
 
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
@@ -18,9 +17,11 @@ struct SettingsView: View {
     @StateObject private var updater = LiveUpdater.shared
 
     // MARK: - Backup (export / import)
-    @State private var showingExporter = false
-    @State private var exportDocument: LiveBackupFileDocument?
-    @State private var showingImporter = false
+    // The presenter owns the share sheet and document picker and
+    // presents them from the key window's root view controller
+    // (build 24: SwiftUI's .fileExporter/.fileImporter from inside
+    // the settings sheet froze the app). One action at a time.
+    @StateObject private var backupPresenter = BackupPresenter()
     @State private var pendingRestore: LiveBackupDocument?
     @State private var showingRestoreConfirm = false
     @State private var backupAlertMessage: String?
@@ -53,7 +54,7 @@ struct SettingsView: View {
                 NavigationLink {
                     WallpaperSettingsView()
                 } label: {
-                    Label("壁纸", systemImage: "photo")
+                    Text("壁纸")
                 }
             }
 
@@ -82,10 +83,12 @@ struct SettingsView: View {
                     Text("关闭").tag("no")
                 }
                 Toggle("显示数据", isOn: $settingsStore.showDiagnostics)
+                    .tint(HaoLiveDesign.liveRed)
             }
 
             Section("弹幕") {
                 Toggle("显示弹幕", isOn: $settingsStore.danmakuEnabled)
+                    .tint(HaoLiveDesign.liveRed)
                 NavigationLink("弹幕详细设置") {
                     DanmakuSettingsForm(settingsStore: settingsStore)
                         .navigationTitle("弹幕设置")
@@ -177,24 +180,26 @@ struct SettingsView: View {
 
             Section("数据备份") {
                 Button("导出备份") {
-                    let document = LiveBackup.exportDocument(
+                    backupPresenter.export(
                         settings: settingsStore,
                         favorites: favoritesStore,
                         history: historyStore,
-                        searchHistory: SearchHistoryStore.shared
+                        searchHistory: SearchHistoryStore.shared,
+                        onShared: { name in
+                            ToastCenter.shared.show("备份已保存：\(name)")
+                        },
+                        onError: { message in
+                            backupAlertMessage = message
+                            showingBackupAlert = true
+                        }
                     )
-                    guard let data = try? LiveBackup.encode(document) else {
-                        backupAlertMessage = "导出失败，请重试。"
-                        showingBackupAlert = true
-                        return
-                    }
-                    exportDocument = LiveBackupFileDocument(data: data)
-                    showingExporter = true
                 }
+                .disabled(backupPresenter.isBusy)
                 Button("导入备份") {
-                    showingImporter = true
+                    backupPresenter.pickBackupFile()
                 }
-                Text("备份包含收藏、历史、搜索记录和设置，存成一个 JSON 文件；导入前会先确认，导入后覆盖当前数据。壁纸照片本身不在备份里。")
+                .disabled(backupPresenter.isBusy)
+                Text("备份包含收藏、历史、搜索记录和设置，存成一个 JSON 文件，保存在 app 的“备份”文件夹里（文件 app 中可以找到），也可以直接分享出去；导入前会先确认，导入后覆盖当前数据。壁纸照片本身不在备份里。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -204,36 +209,24 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("设置")
-        .fileExporter(
-            isPresented: $showingExporter,
-            document: exportDocument,
-            contentType: .json,
-            defaultFilename: LiveBackup.defaultFileName()
-        ) { result in
-            switch result {
-            case .success:
-                ToastCenter.shared.show("备份已保存")
-            case .failure:
-                backupAlertMessage = "导出失败，请重试。"
-                showingBackupAlert = true
-            }
-        }
-        .fileImporter(
-            isPresented: $showingImporter,
-            allowedContentTypes: [.json],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                importBackup(from: url)
-            case .failure:
-                backupAlertMessage = "无法读取这个文件。"
-                showingBackupAlert = true
+        .task {
+            backupPresenter.onImportResult = { result in
+                switch result {
+                case .success(let document):
+                    pendingRestore = document
+                    showingRestoreConfirm = true
+                case .failure(let message):
+                    backupAlertMessage = message
+                    showingBackupAlert = true
+                    backupPresenter.finishImport()
+                }
             }
         }
         .alert("导入备份", isPresented: $showingRestoreConfirm) {
-            Button("取消", role: .cancel) { pendingRestore = nil }
+            Button("取消", role: .cancel) {
+                pendingRestore = nil
+                backupPresenter.finishImport()
+            }
             Button("导入并覆盖", role: .destructive) {
                 if let document = pendingRestore {
                     LiveBackup.restore(
@@ -246,6 +239,7 @@ struct SettingsView: View {
                     pendingRestore = nil
                     ToastCenter.shared.show("已恢复备份")
                 }
+                backupPresenter.finishImport()
             }
         } message: {
             Text("导入会覆盖当前所有收藏、历史、搜索记录和设置，确定吗？")
@@ -254,28 +248,6 @@ struct SettingsView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(backupAlertMessage ?? "")
-        }
-    }
-
-    // MARK: - Backup import
-
-    /// Read a picked file, validate it fully, then ask before
-    /// anything is written (the reference validates first, then
-    /// replaces per section — a bad file never half-restores).
-    private func importBackup(from url: URL) {
-        let didAccess = url.startAccessingSecurityScopedResource()
-        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else {
-            backupAlertMessage = "无法读取这个文件。"
-            showingBackupAlert = true
-            return
-        }
-        do {
-            pendingRestore = try LiveBackup.decode(data)
-            showingRestoreConfirm = true
-        } catch {
-            backupAlertMessage = error.localizedDescription
-            showingBackupAlert = true
         }
     }
 

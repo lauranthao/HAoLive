@@ -74,4 +74,24 @@ struct WallpaperBackgroundView: View {
         .accessibilityHidden(true)
     }
 }
+
+/// Put the wallpaper behind a tab page. Applied to the page's own
+/// root view — NEVER to the TabView: a TabView-level background
+/// sits behind the NavigationStacks' opaque backgrounds and never
+/// shows (build 24: picking a photo did nothing on any page).
+/// Each page observes the shared loader, so a newly picked photo
+/// appears on all five pages at once.
+struct WallpaperBackgroundModifier: ViewModifier {
+    @ObservedObject private var loader = WallpaperImageLoader.shared
+
+    func body(content: Content) -> some View {
+        content.background { WallpaperBackgroundView(image: loader.image) }
+    }
+}
+
+extension View {
+    func wallpaperBackground() -> some View {
+        modifier(WallpaperBackgroundModifier())
+    }
+}
 #endif

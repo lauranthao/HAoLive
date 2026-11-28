@@ -22,19 +22,19 @@ struct HotView: View {
         ScrollView {
             platformChips
             if isLoading {
-                ProgressView().padding(.top, 60)
+                ProgressView().padding(.top, HaoLiveDesign.emptyStateTopPadding)
             } else if let error = loadError, rooms.isEmpty {
                 ContentUnavailableView(
                     "加载失败",
                     systemImage: "wifi.exclamationmark",
                     description: Text(error)
                 )
-                .padding(.top, 60)
+                .padding(.top, HaoLiveDesign.emptyStateTopPadding)
                 Button("重试") { Task { await load(reset: true) } }
                     .buttonStyle(.bordered)
             } else if rooms.isEmpty {
                 ContentUnavailableView("暂无推荐", systemImage: "flame")
-                    .padding(.top, 60)
+                    .padding(.top, HaoLiveDesign.emptyStateTopPadding)
             } else {
                 RoomGrid(rooms: rooms) { room in presentRoom?(room) }
                     .padding(HaoLiveDesign.pagePadding)
@@ -43,6 +43,7 @@ struct HotView: View {
         }
         .refreshable { await load(reset: true) }
         .navigationTitle("热门")
+        .wallpaperBackground()
         .task(id: selectedPlatform) { await load(reset: true) }
     }
 
@@ -58,6 +59,7 @@ struct HotView: View {
             } else if canLoadMore {
                 Button("加载更多") { Task { await loadMore() } }
                     .font(.subheadline)
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
             }
         }

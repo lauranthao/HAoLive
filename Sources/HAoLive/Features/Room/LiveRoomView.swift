@@ -1199,6 +1199,7 @@ struct DanmakuSettingsForm: View {
         Form {
             Section("显示") {
                 Toggle("显示弹幕", isOn: $settingsStore.danmakuEnabled)
+                    .tint(HaoLiveDesign.liveRed)
                 HStack {
                     Text("滚动速度")
                     Slider(value: $settingsStore.danmakuSpeed, in: 20...400, step: 10)
@@ -1215,6 +1216,7 @@ struct DanmakuSettingsForm: View {
                 }
                 Stepper("同时显示：\(settingsStore.danmakuMaxVisibleCount) 条", value: $settingsStore.danmakuMaxVisibleCount, in: 10...120, step: 2)
                 Toggle("合并重复弹幕", isOn: $settingsStore.danmakuCollapseRepeated)
+                    .tint(HaoLiveDesign.liveRed)
             }
             Section("字体") {
                 Stepper("字体大小：\(Int(settingsStore.danmakuFontSize))", value: $settingsStore.danmakuFontSize, in: 10...30, step: 1)
@@ -1239,6 +1241,7 @@ struct DanmakuSettingsForm: View {
             }
             Section("描边") {
                 Toggle("描边", isOn: $settingsStore.danmakuStrokeEnabled)
+                    .tint(HaoLiveDesign.liveRed)
                 if settingsStore.danmakuStrokeEnabled {
                     HStack {
                         Text("描边粗细")

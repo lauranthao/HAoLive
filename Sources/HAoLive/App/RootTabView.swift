@@ -15,7 +15,6 @@ struct RootTabView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @StateObject private var toasts = ToastCenter.shared
     @StateObject private var updater = LiveUpdater.shared
-    @StateObject private var wallpaperLoader = WallpaperImageLoader.shared
 
     @State private var selectedTab: LiveTab = .favorites
     @State private var favoritesPath = NavigationPath()
@@ -65,20 +64,19 @@ struct RootTabView: View {
             .tabItem { Label("历史", systemImage: "clock.arrow.circlepath") }
             .tag(LiveTab.history)
         }
-        .accentColor(HaoLiveDesign.liveRed)
         .background(TabReselectMonitor { index in popToRoot(index: index) })
-        // Wallpaper (HAo Music parity): a background layer behind
-        // the five tab pages only — never in the room player or the
-        // settings sheet. The pages are transparent (ScrollViews) or
-        // have their List background hidden, so the photo shows
-        // through with Music's readability veil.
-        .background { WallpaperBackgroundView(image: wallpaperLoader.image) }
-        .task { wallpaperLoader.refresh(using: settingsStore) }
+        // Wallpaper: the photo lives on each tab page's own root
+        // view (`.wallpaperBackground()`), NOT here. A TabView-level
+        // background sits behind the NavigationStacks' opaque
+        // backgrounds and never shows — build 24's wallpaper
+        // "picked but invisible" bug. The loader is shared, so the
+        // pages refresh whenever the setting changes.
+        .task { WallpaperImageLoader.shared.refresh(using: settingsStore) }
         .onChange(of: settingsStore.wallpaperEnabled) { _ in
-            wallpaperLoader.refresh(using: settingsStore)
+            WallpaperImageLoader.shared.refresh(using: settingsStore)
         }
         .onChange(of: settingsStore.wallpaperCurrent) { _ in
-            wallpaperLoader.refresh(using: settingsStore)
+            WallpaperImageLoader.shared.refresh(using: settingsStore)
         }
         // In-app updater sheet (HAo Music parity): attached at the root
         // so a launch-time check can surface it from any tab. It MUST

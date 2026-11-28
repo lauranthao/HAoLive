@@ -66,6 +66,7 @@ struct CategoriesView: View {
         }
         .refreshable { await reload() }
         .navigationTitle("分区")
+        .wallpaperBackground()
         .navigationDestination(for: LiveCategory.self) { category in
             CategoryRoomsView(category: category)
         }

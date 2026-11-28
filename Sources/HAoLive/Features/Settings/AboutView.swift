@@ -193,9 +193,68 @@ private struct DisclaimerSheet: View {
 }
 
 /// This app's own release notes (what changed in each build).
+/// Kept in step with the README changelog — every build bump
+/// updates both in the same commit, newest first.
 struct ChangelogView: View {
     var body: some View {
         List {
+            Section("0.1.0 build 26") {
+                Text("壁纸修了：照片改贴在每个页面后面——以前贴在 TabView 后面，被导航栏盖住，选了也不显示。备份导出/导入按 Pure Live 重做：先写进 app 的“备份”文件夹再分享出去，导入用系统文件选择器、读文件不卡界面，一次只能做一个。壁纸前面不加图标。全 app 按钮和开关改成红色。加载更多按钮居中，历史/搜索行的边距和其他页面对齐。")
+            }
+            Section("0.1.0 build 25") {
+                Text("直播间新增直播回放：虎牙、斗鱼、哔哩哔哩、SOOP、CHZZK 五个平台的房间里，弹幕面板多一个“直播回放”页签（其他平台没有），点一条回放就在本直播间里播，带进度条、快进快退和回到直播；多分集的回放先选分集再播。")
+            }
+            Section("0.1.0 build 24") {
+                Text("新增数据备份：设置里导出备份（收藏、历史、搜索记录和设置存成一个 JSON 文件），导入时先校验、再确认，导入后覆盖当前数据；新增壁纸：设置 → 外观 → 壁纸，从相册选一张照片做五个页面的背景（带可读性遮罩，直播间里不显示）。")
+            }
+            Section("0.1.0 build 23") {
+                Text("直播间关闭学 Music：下滑关闭，关闭时缩回点开的那张封面（iOS 18 缩放动画，iOS 17 走系统下滑关闭）；播放历史每行加上 16:9 封面；清空历史从顶栏挪到列表底部，齿轮单独留在顶栏；关于页补上检查更新、更新日志、开源许可与致谢的图标；修了在线更新点不开的问题。")
+            }
+            Section("0.1.0 build 22") {
+                Text("在线更新做成 Music 那样：app 内就能下 IPA，装了 TrollStore 点一下自动安装，没装就下载 IPA 再分享给签名工具；启动时静默检查，有新版自动弹出来。")
+            }
+            Section("0.1.0 build 21") {
+                Text("抖音弹幕按参照重写（签名、心跳、ACK、双 host）；虎牙弹幕断线自动重连；抖音播放地址加 lease，过期前刷新；直播封面统一 16:9。")
+            }
+            Section("0.1.0 build 20") {
+                Text("搜索修了。虎牙、斗鱼、快手三站的搜索接口全部更新，主播页现在真的按人搜，不再和房间页返回同一份结果。")
+            }
+            Section("0.1.0 build 19") {
+                Text("全屏退出不再黑屏；抖音取流改走 reflow 接口；斗鱼弹幕改走 WebSocket；工具箱支持粘贴分享链接与短链；分区与热门换各站原版 logo；关于页重做；显示数据加了开关。")
+            }
+            Section("0.1.0 build 18") {
+                Text("丢帧修了，渲染更新不再合并丢帧。")
+            }
+            Section("0.1.0 build 17") {
+                Text("诊断 tag 常驻画面，显示解码器与硬件解码开关状态。")
+            }
+            Section("0.1.0 build 16") {
+                Text("播放器只显示最新帧，缓冲恢复 6 秒 / 32MB。")
+            }
+            Section("0.1.0 build 15") {
+                Text("诊断 tag 加上下载速度与丢帧数。")
+            }
+            Section("0.1.0 build 14") {
+                Text("诊断 tag 加上缓冲状态。")
+            }
+            Section("0.1.0 build 13") {
+                Text("渲染上下文修复，GPU 渲染恢复；热门改轮询合并；抖音取流修复。")
+            }
+            Section("0.1.0 build 12") {
+                Text("14 个平台的取流与图片逐站重审；收藏页对齐修复；播放器画面直接显示渲染路径与解码器。")
+            }
+            Section("0.1.0 build 11") {
+                Text("播放器统一为 mpv 单引擎；34 个平台接入；全 app 视觉对齐。")
+            }
+            Section("0.1.0 build 10") {
+                Text("mpv GPU 渲染；抖音 reflow 取流；斗鱼 did 与 lease 刷新。")
+            }
+            Section("0.1.0 build 9") {
+                Text("HLS 走系统播放器打头；mpv 720p 零拷贝渲染；斗鱼重试；抖音签名；分类页；房间操作进菜单。")
+            }
+            Section("0.1.0 build 8") {
+                Text("mpv 渲染闪退修了；回调 retain；在线更新比版本号与构建号。")
+            }
             Section("0.1.0 build 7") {
                 Text("收藏实时更新、标签与排序；热门/分类/搜索分页；弹幕滚动 lanes 与完整设置；工具箱；历史按条数保留。")
             }

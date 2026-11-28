@@ -40,6 +40,7 @@ struct CategoryRoomsView: View {
                 } else if canLoadMore {
                     Button("加载更多") { Task { await loadRooms(reset: false) } }
                         .font(.subheadline)
+                        .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
                 }
             }

@@ -42,6 +42,7 @@ struct HistoryView: View {
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 8, leading: HaoLiveDesign.pagePadding, bottom: 8, trailing: HaoLiveDesign.pagePadding))
                     }
                     .onDelete { offsets in
                         for index in offsets {
@@ -53,12 +54,14 @@ struct HistoryView: View {
                             .font(.subheadline)
                             .frame(maxWidth: .infinity)
                             .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 8, leading: HaoLiveDesign.pagePadding, bottom: 8, trailing: HaoLiveDesign.pagePadding))
                     }
                 }
                 Section {
                     Button("清空历史", role: .destructive) { showingClearConfirm = true }
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 8, leading: HaoLiveDesign.pagePadding, bottom: 8, trailing: HaoLiveDesign.pagePadding))
                 }
             } else {
                 Section {
@@ -77,6 +80,7 @@ struct HistoryView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .navigationTitle("历史")
+        .wallpaperBackground()
         // Destructive actions confirm first (HAoMusic: delete
         // actions always ask), then toast the result.
         .alert("清空历史？", isPresented: $showingClearConfirm) {

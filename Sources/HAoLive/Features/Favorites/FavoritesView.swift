@@ -125,6 +125,7 @@ struct FavoritesView: View {
                 if filteredEntries.count > visibleCount {
                     Button("加载更多") { visibleCount += pageSize }
                         .font(.subheadline)
+                        .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
                 }
                 if filteredEntries.isEmpty {
@@ -138,6 +139,7 @@ struct FavoritesView: View {
             await refresh()
         }
         .navigationTitle("收藏")
+        .wallpaperBackground()
         .task { await refresh() }
         .sheet(item: $tagEditingRoom) { room in
             TagEditorSheet(

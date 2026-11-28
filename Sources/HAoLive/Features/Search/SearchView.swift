@@ -76,7 +76,7 @@ struct SearchView: View {
             platformChips
             sortRow
             if isSearching {
-                ProgressView().padding(.top, 60)
+                ProgressView().padding(.top, HaoLiveDesign.emptyStateTopPadding)
             } else if didSearch && results.isEmpty {
                 emptyState
             } else if didSearch {
@@ -123,6 +123,7 @@ struct SearchView: View {
             Spacer()
         }
         .navigationTitle("搜索")
+        .wallpaperBackground()
     }
 
     // MARK: - Header controls
@@ -212,6 +213,7 @@ struct SearchView: View {
             .pickerStyle(.segmented)
             .frame(maxWidth: 220)
             Toggle("含离线", isOn: $includeOffline)
+                .tint(HaoLiveDesign.liveRed)
                 .font(.subheadline)
         }
         .padding(.horizontal, HaoLiveDesign.pagePadding)
@@ -257,6 +259,7 @@ struct SearchView: View {
                 .buttonStyle(.plain)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: HaoLiveDesign.pagePadding, bottom: 8, trailing: HaoLiveDesign.pagePadding))
             }
             if canLoadMore {
                 HStack {
@@ -270,6 +273,7 @@ struct SearchView: View {
                 }
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: HaoLiveDesign.pagePadding, bottom: 8, trailing: HaoLiveDesign.pagePadding))
             }
         }
         .listStyle(.plain)
