@@ -18,7 +18,13 @@ private struct RoomTransitionNamespaceKey: EnvironmentKey {
 }
 
 private struct PresentRoomKey: EnvironmentKey {
-    static let defaultValue: ((LiveRoom) -> Void)? = nil
+    // Swift 6: a static stored closure is shared mutable state
+    // unless it is @Sendable or nonisolated(unsafe). The default
+    // is nil and never written; the real closure is set from
+    // RootTabView on the main thread. (Same fix as the top-level
+    // `var` trap: nonisolated(unsafe), not a @Sendable annotation —
+    // the closure captures a Binding, which must stay plain.)
+    nonisolated(unsafe) static let defaultValue: ((LiveRoom) -> Void)? = nil
 }
 
 extension EnvironmentValues {
