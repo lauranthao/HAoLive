@@ -77,6 +77,11 @@ import UIKit
     /// First video frame rendered (watchdog progress signal).
     func engineDidRenderFirstFrame(_ engine: any PlayerEngine)
 
+    /// A new frame was asked for (mpv's render update callback,
+    /// throttled to ~1/s). The service's frame watchdog uses it:
+    /// a stalled stream stops asking for renders.
+    func engineDidPresentFrame(_ engine: any PlayerEngine)
+
     /// Cache state changed (buffered seconds or stall flip): the
     /// service refreshes the on-screen tag.
     func engineCacheStateDidChange(_ engine: any PlayerEngine)
@@ -85,4 +90,8 @@ import UIKit
     /// while an engine plays; the service only surfaces it in
     /// archive mode — a live stream's time-pos is not a timeline.
     func engine(_ engine: any PlayerEngine, didUpdatePosition position: TimeInterval, duration: TimeInterval)
+}
+
+extension PlayerEngineDelegate {
+    func engineDidPresentFrame(_ engine: any PlayerEngine) {}
 }

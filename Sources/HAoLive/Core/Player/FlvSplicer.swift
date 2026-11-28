@@ -101,25 +101,27 @@ enum FlvSplicerError: Error, Sendable {
 }
 
 /// Routing for a line: whether it goes through the splicer, and when
-/// its renewal starts. HAoLive's `PlayStream` has no `cutsConnection`
-/// flag; `expiresAt != nil` is the marker that the signed URL's lease
-/// will cut the connection (Douyu `expire`, Huya's 125 s transport
-/// lease) — the same lines the service's lease timer already fires for.
+/// its renewal starts. A lease cuts the connection only when the
+/// platform says so (PlayStream.cutsConnection — Douyu `expire`,
+/// Huya's 125 s transport lease); Douyin's expiry is not known to
+/// cut, so its FLV lines always play direct (wzgrx MediaRoute.of:
+/// flvSplice only when canRenew && cutsConnection).
 enum FlvRelay {
-    /// FLV + a lease + a renewer: splice renewals in. Anything else
-    /// plays direct.
+    /// FLV + a lease that cuts the connection + a renewer: splice
+    /// renewals in. Anything else plays direct.
     static func shouldSplice(stream: PlayStream, canRenew: Bool) -> Bool {
-        stream.format == "flv" && stream.expiresAt != nil && canRenew
+        stream.format == "flv" && stream.expiresAt != nil && stream.cutsConnection && canRenew
     }
 
-    /// The renewal instant for a line: 45 s before expiry, or a
-    /// quarter of the lifetime for short leases — the same rule as
+    /// The renewal instant for a line: the platform's own lead
+    /// (Douyin 10 min) or 45 s before expiry, or a quarter of the
+    /// lifetime for short leases — the same rule as
     /// `LivePlayerService.scheduleLeaseRefresh`.
     static func refreshAt(for stream: PlayStream, now: Date = Date()) -> Date? {
         guard let expiresAt = stream.expiresAt else { return nil }
         let lifetime = expiresAt.timeIntervalSince(now)
         guard lifetime > 0 else { return now }
-        let lead = min(45, lifetime / 4)
+        let lead = min(stream.leaseLeadSeconds ?? 45, lifetime / 4)
         return expiresAt.addingTimeInterval(-lead)
     }
 }

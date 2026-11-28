@@ -86,17 +86,17 @@ final class BackupPresenter: NSObject, ObservableObject, UIDocumentPickerDelegat
     }
 
     private func presentShareSheet(for url: URL) {
-        guard let root = Self.rootViewController else { return }
+        guard let top = Self.topViewController else { return }
         let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         if let popover = activity.popoverPresentationController {
-            popover.sourceView = root.view
+            popover.sourceView = top.view
             popover.sourceRect = CGRect(
-                x: root.view.bounds.midX, y: root.view.bounds.midY,
+                x: top.view.bounds.midX, y: top.view.bounds.midY,
                 width: 0, height: 0
             )
             popover.permittedArrowDirections = []
         }
-        root.present(activity, animated: true)
+        top.present(activity, animated: true)
     }
 
     // MARK: - Import
@@ -104,13 +104,13 @@ final class BackupPresenter: NSObject, ObservableObject, UIDocumentPickerDelegat
     /// Open the document picker for a `.json` backup file.
     func pickBackupFile() {
         guard !isBusy, !isPicking else { return }
-        guard let root = Self.rootViewController else { return }
+        guard let top = Self.topViewController else { return }
         isPicking = true
         isBusy = true
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
         picker.delegate = self
         picker.allowsMultipleSelection = false
-        root.present(picker, animated: true)
+        top.present(picker, animated: true)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
@@ -157,9 +157,24 @@ final class BackupPresenter: NSObject, ObservableObject, UIDocumentPickerDelegat
 
     // MARK: - Root presentation
 
-    /// The key window's root view controller — the only safe
-    /// presenter for document pickers and share sheets from
-    /// inside the settings sheet.
+    /// The topmost view controller: the key window's root, walked
+    /// down through whatever it is already presenting. Settings
+    /// itself is a sheet, so the root is already presenting when
+    /// the backup buttons are tapped — presenting the picker or
+    /// the share sheet from the root fails silently ("while a
+    /// presentation is in progress") and nothing appears; the
+    /// import buttons then stay greyed out, because no delegate
+    /// callback ever comes. Presenting from the topmost controller
+    /// (the settings sheet itself) is the fix.
+    static var topViewController: UIViewController? {
+        var top = rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
+    }
+
+    /// The key window's root view controller.
     static var rootViewController: UIViewController? {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }

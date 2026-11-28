@@ -325,6 +325,17 @@ struct LiveRoomView: View {
                     }
                 }
             }
+            // Mid-playback recovery notice (the 4 s stall notice):
+            // the picture is frozen but the state is still playing,
+            // so the loading spinner above does not show it.
+            if playerService.state == .playing, let notice = playerService.notice {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.45), in: Capsule())
+            }
             if let error = loadError {
                 RoomPlaceholder(icon: "exclamationmark.triangle", message: error) {
                     Task { await enterRoom() }
@@ -1607,6 +1618,17 @@ struct FullscreenPlayerView: View {
                             .foregroundStyle(.white.opacity(0.85))
                     }
                 }
+            }
+            // Mid-playback recovery notice (the 4 s stall notice):
+            // the picture is frozen but the state is still playing,
+            // so the loading spinner above does not show it.
+            if playerService.state == .playing, let notice = playerService.notice {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.45), in: Capsule())
             }
             if case .failed(let message) = playerService.state {
                 RoomPlaceholder(icon: "exclamationmark.triangle", message: message) {

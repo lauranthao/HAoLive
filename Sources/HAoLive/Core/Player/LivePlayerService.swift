@@ -125,6 +125,48 @@ final class LivePlayerService: ObservableObject {
     private var activeHlsRelayInput: HlsRelayInput?
     private var activeEngine: (any PlayerEngine)?
     private var watchdogTask: Task<Void, Never>?
+    /// Mid-playback stall watchdogs (wzgrx SessionTimings +
+    /// _armMoveWatchdog/_armFrameWatchdog/_armBufferingWatchdog).
+    /// The 8 s startup watchdog only covers loading; once playing,
+    /// a CDN dip that drains the 6 s cache used to freeze the
+    /// picture with no recovery at all. One 1 s poll task checks
+    /// all three conditions; each fires its own recovery.
+    static let stallNoticeInterval: TimeInterval = 4
+    static let stallFailureInterval: TimeInterval = 12
+    static let frameStallInterval: TimeInterval = 10
+    static let recoveryBudgetResetInterval: TimeInterval = 30
+    static let liveRetryDelays: [TimeInterval] = [0.75, 2]
+    private var stallWatchdogTask: Task<Void, Never>?
+    /// Last live time-pos seen and when it last moved. The move
+    /// watchdog only judges by movement once the position has
+    /// moved at least once (wzgrx _engineMoves): a live time-pos
+    /// that never advances says nothing.
+    private var lastPosition: TimeInterval?
+    private var lastMoveAt: Date?
+    private var positionMoved = false
+    /// Last presented-frame signal from the engine (render update
+    /// callback, throttled to ~1/s).
+    private var lastFrameAt: Date?
+    /// When the engine last reported paused-for-cache (nil while
+    /// data flows). The buffering watchdog's signal.
+    private var pausedForCacheSince: Date?
+    /// Whether the current stall has already been noticed (shown
+    /// as a recovery attempt); a noticed stall is not counted
+    /// again when it errors (wzgrx _noticeStall/_stallNoticed).
+    private var stallNoticed = false
+    /// Recovery budget (wzgrx _recoveries/_refreshAttempts/
+    /// _retryRounds, reset after 30 s of sustained playback):
+    /// at most two refreshes per budget, two retry rounds
+    /// (750 ms, 2 s), engine recreated once.
+    private var recoveries = 0
+    private var recoveryRefreshes = 0
+    private var retryRounds = 0
+    private var budgetTask: Task<Void, Never>?
+    /// A recovery is running; its steps own the sweep until it
+    /// succeeds or fails honestly. Any newer sweep action
+    /// (manual switch, engine failure, new open) clears it and
+    /// takes over.
+    private var recovering = false
     /// Lease-refresh timer for the currently playing stream
     /// (PlayStream.expiresAt). Fires refresh() before the signed
     /// URL dies. Cancelled on every open/play/stop; (re)scheduled
@@ -149,6 +191,8 @@ final class LivePlayerService: ObservableObject {
         generation += 1
         cancelWatchdog()
         cancelLeaseRefresh()
+        cancelStallWatchdogs()
+        resetRecoveryState()
         closeRelayInput()
         destroyEngines()
         engines = []
@@ -188,6 +232,8 @@ final class LivePlayerService: ObservableObject {
         generation += 1
         cancelWatchdog()
         cancelLeaseRefresh()
+        cancelStallWatchdogs()
+        resetRecoveryState()
         closeRelayInput()
         destroyEngines()
         engines = []
@@ -313,6 +359,16 @@ final class LivePlayerService: ObservableObject {
         cancelWatchdog()
         cancelLeaseRefresh()
         closeRelayInput()
+        // A manual switch supersedes any recovery in flight, and
+        // the new stream's clock starts here — stale activity
+        // timestamps must not judge it.
+        recovering = false
+        stallNoticed = false
+        positionMoved = false
+        lastPosition = nil
+        lastMoveAt = nil
+        lastFrameAt = Date()
+        pausedForCacheSince = nil
         triedStreamIDs = []
         notice = nil
         candidates = [stream] + availableStreams.filter { $0.id != stream.id }
@@ -349,11 +405,22 @@ final class LivePlayerService: ObservableObject {
     func pause() {
         activeEngine?.pause()
         if state == .playing { state = .paused }
+        // No movement is expected while paused; the stall poll
+        // stops until resume re-arms it.
+        cancelStallWatchdogs()
     }
 
     func resume() {
         activeEngine?.play()
-        if state == .paused { state = .playing }
+        if state == .paused {
+            state = .playing
+            // The pause gap is not a stall: the clock restarts here.
+            lastMoveAt = Date()
+            lastFrameAt = Date()
+            pausedForCacheSince = nil
+            armStallWatchdogs()
+            armBudgetReset()
+        }
     }
 
     func togglePlayPause() {
@@ -369,6 +436,8 @@ final class LivePlayerService: ObservableObject {
         generation += 1
         cancelWatchdog()
         cancelLeaseRefresh()
+        cancelStallWatchdogs()
+        resetRecoveryState()
         // Cut the upstream first, then stop the engine: the engine
         // must not read a half-closed relay as a playback failure.
         closeRelayInput()
@@ -717,27 +786,269 @@ final class LivePlayerService: ObservableObject {
         watchdogTask = nil
     }
 
+    // MARK: - Mid-playback stall watchdogs + recovery
+
+    /// Fresh open: the recovery budget starts over (wzgrx: the
+    /// user's reopenings reset _recoveries/_refreshAttempts/
+    /// _retryRounds).
+    private func resetRecoveryState() {
+        recoveries = 0
+        recoveryRefreshes = 0
+        retryRounds = 0
+        stallNoticed = false
+        recovering = false
+        positionMoved = false
+        lastPosition = nil
+        lastMoveAt = nil
+        lastFrameAt = nil
+        pausedForCacheSince = nil
+    }
+
+    /// Arms the 1 s poll that judges the playing stream three ways
+    /// (wzgrx _armMoveWatchdog/_armFrameWatchdog/
+    /// _armBufferingWatchdog): position still, no frame presented,
+    /// paused-for-cache. Live only — archive mode is VOD, whose
+    /// pauses and seeks are the user's, not stalls.
+    private func armStallWatchdogs() {
+        cancelStallWatchdogs()
+        guard !isArchiveMode else { return }
+        let generation = generation
+        stallWatchdogTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard generation == self.generation, !Task.isCancelled else { return }
+                if self.checkStall() { return }
+            }
+        }
+    }
+
+    /// One poll tick. Returns true when a stall fired a recovery
+    /// (the loop ends; the recovery owns the sweep from here).
+    private func checkStall() -> Bool {
+        guard !recovering, state == .playing, !isArchiveMode else { return false }
+        let now = Date()
+        // Move: the stream clock stands still. 4 s shows the
+        // recovery attempt; 12 s errors into the recovery chain.
+        if positionMoved, let movedAt = lastMoveAt {
+            let still = now.timeIntervalSince(movedAt)
+            if still >= Self.stallFailureInterval {
+                recoverFromStall(code: "playback_stall_timeout", message: "直播流停滞，正在重连")
+                return true
+            }
+            if still >= Self.stallNoticeInterval, !stallNoticed {
+                noticeStall()
+            }
+        }
+        // Frame: no frame presented for 10 s. Skipped while the app
+        // is backgrounded (no drawable — wzgrx _presentationVisible).
+        if UIApplication.shared.applicationState == .active,
+           let framedAt = lastFrameAt,
+           now.timeIntervalSince(framedAt) >= Self.frameStallInterval {
+            recoverFromStall(code: "video_frame_stall_timeout", message: "画面停滞，正在重连")
+            return true
+        }
+        // Buffering: paused-for-cache for 12 s.
+        if let since = pausedForCacheSince,
+           now.timeIntervalSince(since) >= Self.stallFailureInterval {
+            recoverFromStall(code: "buffering_stall_timeout", message: "缓冲超时，正在重连")
+            return true
+        }
+        return false
+    }
+
+    /// The source stands still: the first attempt of the recovery
+    /// shows now (wzgrx _noticeStall — _recover does not count it
+    /// again).
+    private func noticeStall() {
+        stallNoticed = true
+        recoveries += 1
+        notice = "正在重连（第 \(recoveries) 次）"
+        log.info("卡顿：位置 4 秒未动，显示重连第 \(self.recoveries) 次")
+    }
+
+    private func cancelStallWatchdogs() {
+        stallWatchdogTask?.cancel()
+        stallWatchdogTask = nil
+        budgetTask?.cancel()
+        budgetTask = nil
+    }
+
+    /// Sustained playback restores the refresh, retry and
+    /// recreation budgets (wzgrx _armBudgetReset).
+    private func armBudgetReset() {
+        budgetTask?.cancel()
+        let generation = generation
+        budgetTask = Task {
+            try? await Task.sleep(for: .seconds(Self.recoveryBudgetResetInterval))
+            guard generation == self.generation, !Task.isCancelled,
+                  self.state == .playing, !self.recovering else { return }
+            self.recoveryRefreshes = 0
+            self.retryRounds = 0
+            self.recoveries = 0
+            self.engineRecreated = false
+        }
+    }
+
+    /// A watchdog fired: show the recovery attempt and run the
+    /// chain (wzgrx _recover): re-resolve fresh URLs (at most
+    /// two per budget) → next line → recreate the engine once →
+    /// two retry rounds (750 ms, 2 s) → fail honestly.
+    private func recoverFromStall(code: String, message: String) {
+        guard !recovering, state == .playing, !isArchiveMode else { return }
+        recovering = true
+        cancelStallWatchdogs()
+        if !stallNoticed { recoveries += 1 }
+        stallNoticed = false
+        notice = "正在重连（第 \(recoveries) 次）"
+        lastErrorMessage = message
+        state = .loading
+        log.info("卡顿恢复（\(code)）：第 \(self.recoveries) 次")
+        let generation = generation
+        Task {
+            await self.runRecovery(generation: generation)
+        }
+    }
+
+    private func runRecovery(generation: Int) async {
+        // Each round gets fresh refresh + line budgets (wzgrx
+        // _scheduleRetryRound); the round count itself only resets
+        // after sustained playback.
+        var round = 0
+        while generation == self.generation, recovering, state == .loading {
+            // 1. Re-resolve fresh URLs, same engine, same line.
+            if recoveryRefreshes < 2, let fresh = await refreshOnce() {
+                guard generation == self.generation, recovering else { return }
+                availableStreams = fresh
+                candidates = fresh
+                if let current = currentStream,
+                   let match = fresh.first(where: { $0.quality == current.quality && $0.line == current.line })
+                       ?? fresh.first(where: { $0.quality == current.quality }) {
+                    switchInEngine(match)
+                    recovering = false
+                    return
+                }
+                // Re-resolved but no matching line: the fresh list
+                // is still the candidate pool for the next step.
+            }
+            // 2. Next untried line.
+            if let next = nextUntriedLine() {
+                let failedID = currentStream?.id
+                switchInEngine(next)
+                if let failedID { triedStreamIDs.insert(failedID) }
+                recovering = false
+                return
+            }
+            // 3. Recreate the engine once for a stall (wzgrx
+            // recovery step 3; the fresh engine retries GL and
+            // falls to the software renderer when GL cannot be
+            // built).
+            if !engineRecreated, let stream = currentStream {
+                recreateEngineOnce(for: stream)
+                recovering = false
+                return
+            }
+            // 4. Retry rounds: 750 ms, then 2 s. A new round gets
+            // fresh refresh + line budgets.
+            guard round < Self.liveRetryDelays.count else { break }
+            let delay = Self.liveRetryDelays[round]
+            round += 1
+            retryRounds = round
+            recoveryRefreshes = 0
+            triedStreamIDs = []
+            log.info("卡顿恢复：第 \(round) 轮重试，\(delay) 秒后")
+            try? await Task.sleep(for: .seconds(delay))
+            guard generation == self.generation, recovering, !Task.isCancelled else { return }
+        }
+        // Nothing recovered it: fail honestly, with the room's
+        // retry button. A user action that already took over
+        // (pause, manual switch, new open) exits quietly instead.
+        guard generation == self.generation, state == .loading else {
+            recovering = false
+            return
+        }
+        recovering = false
+        state = .failed(lastErrorMessage ?? "直播流已中断，请重试")
+    }
+
+    /// Re-resolve the room's streams once, with Pure Live's 12 s
+    /// source-refresh timeout (wzgrx SessionTimings.sourceRefresh).
+    /// Returns nil when there is no refresher, it times out, or it
+    /// returns nothing. Does not switch anything — the caller
+    /// decides what to play.
+    private func refreshOnce() async -> [PlayStream]? {
+        guard let refresh = sourceRefresh else { return nil }
+        recoveryRefreshes += 1
+        let fresh: [PlayStream]? = await withThrowingTaskGroup(of: [PlayStream]?.self) { group in
+            group.addTask { () -> [PlayStream]? in await refresh() }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(12))
+                return nil
+            }
+            guard let first = try? await group.next() else { return nil }
+            group.cancelAll()
+            return first
+        }
+        guard let fresh, !fresh.isEmpty else { return nil }
+        return fresh
+    }
+
+    /// The next line the sweep has not tried yet, if any — the
+    /// recovery's "next line" step (wzgrx _recover: mark the
+    /// failed line, open the next).
+    private func nextUntriedLine() -> PlayStream? {
+        guard let engine = activeEngine else { return nil }
+        return candidates.first { $0.id != currentStream?.id && !triedStreamIDs.contains($0.id) && engine.canPlay($0) }
+    }
+
+    /// Recreate the engine once for a stall (wzgrx recovery step 3):
+    /// the fresh engine retries GL and falls to the software
+    /// renderer when GL cannot be built; the current stream is
+    /// retried on it. Only once per budget — a second stall sweeps
+    /// on to the next line instead.
+    private func recreateEngineOnce(for stream: PlayStream) {
+        engineRecreated = true
+        log.info("重建播放器一次")
+        destroyEngines()
+        engines = makeEngines()
+        activeEngine = nil
+        triedStreamIDs.remove(stream.id)
+        candidates = [stream] + availableStreams.filter { $0.id != stream.id }
+        state = .loading
+        tryNextCandidate()
+    }
+
     // MARK: - Lease refresh
 
-    /// Arm the refresh for the playing stream's lease. Pure Live's
-    /// getPlayUrlRefreshAt: 45 s before expiry, or a quarter of
-    /// the lifetime for short leases. A stream with no expiry
-    /// gets no timer; an already-due lease refreshes at once
-    /// (the fresh URL carries a fresh lease).
+    /// Arm the refresh for the playing stream's lease. The instant
+    /// is FlvRelay.refreshAt (the platform's own lead — Douyin
+    /// 10 min — or 45 s before expiry, or a quarter of the
+    /// lifetime for short leases). A stream with no expiry gets
+    /// no timer; an already-due lease refreshes at once (the
+    /// fresh URL carries a fresh lease).
+    ///
+    /// A lease that cuts the connection (Douyu, Huya) reopens the
+    /// engine with fresh URLs (refresh()); a lease that does not
+    /// cut (Douyin — wzgrx _schedulePrefetch) only fetches fresh
+    /// credentials in the background for the next reconnect — the
+    /// healthy transport is never touched.
     private func scheduleLeaseRefresh(for stream: PlayStream) {
         cancelLeaseRefresh()
-        guard let expiresAt = stream.expiresAt else { return }
-        let lifetime = expiresAt.timeIntervalSinceNow
-        guard lifetime > 0 else { return }
-        let lead = min(45, lifetime / 4)
-        let delay = lifetime - lead
+        guard let refreshAt = FlvRelay.refreshAt(for: stream) else { return }
+        let delay = refreshAt.timeIntervalSinceNow
         let generation = generation
+        let cuts = stream.cutsConnection
         leaseTask = Task {
             if delay > 0 {
                 try? await Task.sleep(for: .seconds(delay))
             }
             guard generation == self.generation, !Task.isCancelled else { return }
-            self.refresh()
+            if cuts {
+                self.refresh()
+            } else if let refresh = self.sourceRefresh {
+                let fresh = await refresh()
+                guard generation == self.generation else { return }
+                self.availableStreams = fresh
+            }
         }
     }
 
@@ -767,6 +1078,19 @@ extension LivePlayerService: PlayerEngineDelegate {
         if let stream = currentStream, activeRelayInput == nil {
             scheduleLeaseRefresh(for: stream)
         }
+        // Mid-playback watchdogs start now, with fresh activity
+        // timestamps; the recovery itself is over (a recovery that
+        // landed here succeeded). The budget counters are NOT
+        // reset here — only 30 s of sustained playback does that.
+        recovering = false
+        stallNoticed = false
+        positionMoved = false
+        lastPosition = nil
+        lastMoveAt = nil
+        lastFrameAt = Date()
+        pausedForCacheSince = nil
+        armStallWatchdogs()
+        armBudgetReset()
     }
 
     func engine(_ engine: any PlayerEngine, didFailWith message: String) {
@@ -791,19 +1115,14 @@ extension LivePlayerService: PlayerEngineDelegate {
         // recreates the engine once. The fresh engine retries GL
         // and falls to the software renderer when GL cannot be
         // built; the current stream is retried on it. Only once
-        // per open — a second stall sweeps on to the next line.
+        // per budget — a second stall sweeps on to the next line.
+        // A recovery in flight stands down: this sweep owns the
+        // room from here.
+        recovering = false
         #if canImport(Libmpv)
         if let mpv = engine as? MpvPlayerEngine, mpv.glStalled, !engineRecreated,
            let stream = currentStream {
-            engineRecreated = true
-            log.info("GPU 渲染失败，重建播放器一次")
-            destroyEngines()
-            engines = makeEngines()
-            activeEngine = nil
-            triedStreamIDs.remove(stream.id)
-            candidates = [stream] + availableStreams.filter { $0.id != stream.id }
-            state = .loading
-            tryNextCandidate()
+            recreateEngineOnce(for: stream)
             return
         }
         #endif
@@ -815,16 +1134,50 @@ extension LivePlayerService: PlayerEngineDelegate {
         // is cancelled there. Nothing extra to do here.
     }
 
+    func engineDidPresentFrame(_ engine: any PlayerEngine) {
+        // Frame watchdog's signal (wzgrx _armFrameWatchdog): the
+        // engine asks for a render whenever a new frame is ready.
+        guard engine === activeEngine else { return }
+        lastFrameAt = Date()
+    }
+
     func engineCacheStateDidChange(_ engine: any PlayerEngine) {
         // Live tag refresh (build 14): only the active engine's
         // buffer state shows; stale engines never rewrite the pill.
         guard engine === activeEngine else { return }
         engineName = displayName(for: engine)
+        // Buffering watchdog's signal (wzgrx _armBufferingWatchdog):
+        // paused-for-cache going true starts the 12 s clock; data
+        // flowing again clears it.
+        #if canImport(Libmpv)
+        if let mpv = engine as? MpvPlayerEngine {
+            if mpv.pausedForCache {
+                if pausedForCacheSince == nil { pausedForCacheSince = Date() }
+            } else {
+                pausedForCacheSince = nil
+            }
+        }
+        #endif
     }
 
     func engine(_ engine: any PlayerEngine, didUpdatePosition position: TimeInterval, duration: TimeInterval) {
-        guard engine === activeEngine, isArchiveMode else { return }
-        archivePosition = position
-        if duration > 0 { archiveDuration = duration }
+        guard engine === activeEngine else { return }
+        if isArchiveMode {
+            archivePosition = position
+            if duration > 0 { archiveDuration = duration }
+            return
+        }
+        // Live: the move watchdog's signal. time-pos is not a
+        // timeline for live, but it advances while the stream
+        // plays; a clock that stops moving is a stalled stream.
+        if let last = lastPosition {
+            if position != last {
+                positionMoved = true
+                lastMoveAt = Date()
+            }
+        } else {
+            lastMoveAt = Date()
+        }
+        lastPosition = position
     }
 }

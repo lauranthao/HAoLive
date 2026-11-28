@@ -126,6 +126,10 @@ import UIKit
     /// frame, the UI needs it ~1/s; a duration change is immediate.
     nonisolated(unsafe) private var lastPositionNotify: TimeInterval = 0
 
+    /// Frame-notify throttle (build 29): render updates arrive per
+    /// frame, the service's frame watchdog needs them ~1/s.
+    nonisolated(unsafe) private var lastFrameNotify: TimeInterval = 0
+
     /// A presented-frame stall marks the mpv engine unusable
     /// (canPlay false) so the sweep does not retry the same dead
     /// GPU path on the next candidate. The service recreates the
@@ -593,6 +597,15 @@ import UIKit
     /// and the event loop call this off the main actor. The GPU path
     /// owns its own coalescing; the SW path uses renderPending.
     nonisolated private func renderUpdateRequested() {
+        // Frame-activity signal for the service's frame watchdog
+        // (wzgrx _armFrameWatchdog): mpv asks for a render when a
+        // new frame is ready; a stalled stream stops asking.
+        // Throttled to 1/s like the position notifies.
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastFrameNotify >= 1.0 {
+            lastFrameNotify = now
+            Task { @MainActor in self.delegate?.engineDidPresentFrame(self) }
+        }
         #if canImport(OpenGLES)
         if let gl = glRenderer {
             gl.renderUpdateRequested()

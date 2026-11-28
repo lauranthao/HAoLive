@@ -534,6 +534,19 @@ final class DouyinSite: LiveSite, @unchecked Sendable {
         return nil
     }
 
+    /// Video codec from a raw value (wzgrx DouyinApi._codec):
+    /// sdk_params.VCodec (h264/h265) or options.qualities[]
+    /// .v_codec (264/bytevc1 = ByteDance HEVC). Returns 'avc' /
+    /// 'hevc'; anything else is unknown (nil), not a guess.
+    static func codecName(from raw: String?) -> String? {
+        guard let text = raw?.lowercased().filter({ $0.isLetter || $0.isNumber }), !text.isEmpty else { return nil }
+        switch text {
+        case "h264", "264", "avc", "avc1": return "avc"
+        case "h265", "265", "hevc", "hev1", "hvc1", "bytevc1": return "hevc"
+        default: return nil
+        }
+    }
+
     /// Pure parser for the whole web_stream_url object (Pure Live's
     /// parseStreamQualities): the modern live_core_sdk_data.pull_data
     /// .stream_data payload (a JSON string; per quality key, main.flv
@@ -597,10 +610,18 @@ final class DouyinSite: LiveSite, @unchecked Sendable {
         // reflow payload proves origin FLV == FULL_HD1 FLV,
         // ld == SD1, sd == SD2 (identical URLs), so the same URL
         // must not appear twice under two quality buttons.
-        var qualityInfo: [String: (name: String, level: Int)] = [:]
+        var qualityInfo: [String: (name: String, level: Int, codec: String?)] = [:]
+        // The whole stream's codec when the options do not say it
+        // per quality (wzgrx DouyinApi._codec reads sdk_params.VCodec
+        // first, then options.qualities[].v_codec).
+        let globalCodec = Self.codecName(from: streamURL["live_core_sdk_data"]["pull_data"]["sdk_params"]["VCodec"].stringValue)
         for quality in streamURL["live_core_sdk_data"]["pull_data"]["options"]["qualities"].arrayValue {
             guard let key = quality["sdk_key"].stringValue?.lowercased(), !key.isEmpty else { continue }
-            qualityInfo[key] = (quality["name"].stringValue ?? key, quality["level"].intValue ?? 0)
+            qualityInfo[key] = (
+                quality["name"].stringValue ?? key,
+                quality["level"].intValue ?? 0,
+                Self.codecName(from: quality["v_codec"].stringValue) ?? globalCodec
+            )
         }
         // Pure Live's _douyinQualityRank, verbatim: ORIGIN 6M >
         // FULL_HD1/UHD 5M > HD1/HD 4M > SD2/SD 3M > SD1/LD 2M >
@@ -650,7 +671,15 @@ final class DouyinSite: LiveSite, @unchecked Sendable {
                     quality: display,
                     line: lineIndex == 0 ? "主线路" : "线路\(lineIndex + 1)",
                     headers: headers,
-                    expiresAt: Self.expiry(of: url)
+                    expiresAt: Self.expiry(of: url),
+                    codec: qualityInfo[key]?.codec,
+                    // Douyin's lease does NOT cut the connection
+                    // (wzgrx: lease() never sets cutsConnection), so
+                    // its FLV lines always play direct — the splicer
+                    // never engages for Douyin. Its lead is 10 min
+                    // (wzgrx DouyinApi.leaseLead), not the generic 45 s.
+                    cutsConnection: false,
+                    leaseLeadSeconds: 600
                 ))
                 lineIndex += 1
             }

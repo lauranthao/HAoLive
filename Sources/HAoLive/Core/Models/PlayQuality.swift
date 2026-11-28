@@ -27,6 +27,29 @@ struct PlayStream: Identifiable, Hashable, Codable, Sendable {
     /// with a default would not be), so existing construction
     /// sites compile unchanged.
     var expiresAt: Date? = nil
+    /// Video codec the platform declared for this line ('avc' /
+    /// 'hevc'), when known (Douyin: sdk_params.VCodec /
+    /// options.qualities[].v_codec — wzgrx DouyinApi._codec).
+    /// The picker prefers a non-HEVC line of the chosen quality
+    /// (the ref's PlaybackPlan.of, preferH264 default on): a HEVC
+    /// 原画 whose hardware decode falls back to software drops
+    /// frames, while the H.264 twin plays clean. Nil = unknown,
+    /// treated like H.264.
+    var codec: String? = nil
+    /// Whether this signed URL's lease cuts the connection when it
+    /// expires (Douyu `expire`, Huya's 125 s transport lease — the
+    /// ref's PlayLease.cutsConnection). Douyin's expiry is NOT
+    /// known to cut an established connection, so Douyin lines
+    /// set false and always play direct (wzgrx MediaRoute.of).
+    /// Default true preserves the pre-build-29 routing (an FLV
+    /// line with an expiry went through the splicer); only
+    /// platforms verified not to cut set false.
+    var cutsConnection: Bool = true
+    /// Seconds before expiry at which the lease is renewed, when
+    /// the platform states its own lead (Douyin: 600 s — wzgrx
+    /// DouyinApi.leaseLead). Nil = the generic rule: 45 s, or a
+    /// quarter of the lifetime for short leases.
+    var leaseLeadSeconds: TimeInterval? = nil
     /// Container the platform declared for this URL (Pure Live's
     /// LiveStreamFacts.format). Nil = derive from the URL.
     /// Bilibili's FLV lines need it: their http_stream URLs do
@@ -94,7 +117,10 @@ enum StreamPicker {
     /// Pick the stream matching the preferred quality + line;
     /// fall back to the first stream of the preferred quality,
     /// then to the first stream overall. Never returns a stream
-    /// the platform did not offer.
+    /// the platform did not offer. Within the chosen quality, a
+    /// non-HEVC line wins (wzgrx PlaybackPlan.of, preferH264
+    /// default on) — the H.264 twin of a HEVC line plays clean
+    /// where the HEVC one can fall back to software decode.
     ///
     /// Pure Live's default-quality rule (_setDefaultResolution):
     /// the preferred label if offered; otherwise the preference's
@@ -109,7 +135,7 @@ enum StreamPicker {
             if let line = preferredLine, let match = matchLine(inQuality, preferredLine: line) {
                 return match
             }
-            if let first = inQuality.first {
+            if let first = inQuality.first(where: { $0.codec != "hevc" }) ?? inQuality.first {
                 return first
             }
             let qualities = qualities(of: streams)
@@ -120,7 +146,7 @@ enum StreamPicker {
             if let line = preferredLine, let match = matchLine(inTarget, preferredLine: line) {
                 return match
             }
-            if let first = inTarget.first {
+            if let first = inTarget.first(where: { $0.codec != "hevc" }) ?? inTarget.first {
                 return first
             }
         }
