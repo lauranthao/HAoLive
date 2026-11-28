@@ -82,11 +82,31 @@ struct LiveRoomView: View {
     @State private var selectedDanmakuTab = 0
     @State private var newKeyword = ""
 
+    /// Replay (build 25): the room's recorded broadcasts, loaded
+    /// lazily the first time the tab opens. `replayStreams` are the
+    /// current recording's renditions, for the quality picker.
+    @State private var replayAuthorID: String?
+    @State private var replayRecordings: [ReplayRecording] = []
+    @State private var replayPage = 1
+    @State private var replayHasMore = false
+    @State private var replayLoading = false
+    @State private var replayError: String?
+    @State private var replayResolvingID: String?
+    @State private var replayStreams: [PlayStream] = []
+    @State private var replayPartPicker: ReplayPartChoice?
+    /// The seek slider's knob while dragging (build 25): the engine
+    /// seeks only on release, not on every drag tick.
+    @State private var seekKnob: Double?
+
     var body: some View {
         VStack(spacing: 0) {
             headerRow
             playerArea
-            resolutionsRow
+            if playerService.isArchiveMode {
+                archiveTransportRow
+            } else {
+                resolutionsRow
+            }
             Divider()
             danmakuPanel
             composerRow
@@ -94,7 +114,7 @@ struct LiveRoomView: View {
         .background(SystemVolumeView())
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showingQualityPicker) {
-            QualityPickerView(streams: streams, selectedStream: playerService.currentStream) { stream in
+            QualityPickerView(streams: playerService.isArchiveMode ? replayStreams : streams, selectedStream: playerService.currentStream) { stream in
                 playerService.switchStream(stream)
             }
         }
@@ -129,7 +149,7 @@ struct LiveRoomView: View {
                 danmakuStrokeWidth: settingsStore.danmakuStrokeWidth,
                 danmakuMaxVisibleCount: settingsStore.danmakuMaxVisibleCount,
                 showDiagnostics: settingsStore.showDiagnostics,
-                streams: streams,
+                streams: playerService.isArchiveMode ? replayStreams : streams,
                 isFavorite: favoritesStore.isFavorite(room),
                 onToggleFavorite: { toggleFavorite() },
                 onToggleDanmaku: { settingsStore.danmakuEnabled.toggle() },
@@ -138,6 +158,27 @@ struct LiveRoomView: View {
                 onSendLocalDanmaku: { text in appendDanmaku(localItem(text: text)) },
                 onClose: { isFullscreen = false }
             )
+        }
+        .sheet(item: $replayPartPicker) { choice in
+            NavigationStack {
+                List(choice.parts) { part in
+                    Button {
+                        replayPartPicker = nil
+                        Task { await playReplayPart(choice.recording, part: part) }
+                    } label: {
+                        HStack {
+                            Text(part.title)
+                                .lineLimit(2)
+                            Spacer()
+                            Text(formatTime(part.duration))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .navigationTitle("选择分集")
+                .navigationBarTitleDisplayMode(.inline)
+            }
         }
         .task { await enterRoom() }
         .onDisappear {
@@ -408,13 +449,67 @@ struct LiveRoomView: View {
         .frame(height: 56)
     }
 
+    // MARK: - Archive transport row (build 25)
+
+    /// VOD seek bar + back-to-live, in place of the resolutions row
+    /// while a replay plays. The slider seeks on release (dragging
+    /// only moves the local knob); the play button restarts from
+    /// the beginning once the recording has ended.
+    private var archiveTransportRow: some View {
+        HStack(spacing: 8) {
+            Button { toggleArchivePlayPause() } label: {
+                Image(systemName: playerService.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+            }
+            .buttonStyle(.pressable)
+            Text(formatTime(playerService.archivePosition))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Slider(
+                value: Binding(
+                    get: { seekKnob ?? playerService.archivePosition },
+                    set: { seekKnob = $0 }
+                ),
+                in: 0...max(playerService.archiveDuration, 1),
+                onEditingChanged: { editing in
+                    if !editing, let knob = seekKnob {
+                        seekKnob = nil
+                        playerService.seek(to: knob)
+                    }
+                }
+            )
+            Text(formatTime(playerService.archiveDuration))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Button("回到直播") { leaveArchive() }
+                .font(.subheadline.bold())
+                .foregroundStyle(HaoLiveDesign.liveRed)
+        }
+        .padding(.horizontal, HaoLiveDesign.pagePadding + 4)
+        .frame(height: 56)
+    }
+
     // MARK: - Danmaku panel (Pure Live's DanmakuTabView)
+
+    /// The panel tabs. Only the five replay platforms get the
+    /// 直播回放 tab — the other 29 show no replay UI at all.
+    private var danmakuTabTitles: [String] {
+        var titles = ["弹幕列表", "Super Chat", "弹幕设置", "屏蔽列表"]
+        if ReplayService.supportsReplay(room.platform) { titles.append("直播回放") }
+        return titles
+    }
 
     private var danmakuPanel: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(Array(["弹幕列表", "Super Chat", "弹幕设置", "屏蔽列表"].enumerated()), id: \.offset) { index, title in
-                    Button(title) { selectedDanmakuTab = index }
+                ForEach(Array(danmakuTabTitles.enumerated()), id: \.offset) { index, title in
+                    Button(title) {
+                        selectedDanmakuTab = index
+                        if index == danmakuTabTitles.count - 1, title == "直播回放" {
+                            loadReplayIfNeeded()
+                        }
+                    }
                         .font(.subheadline)
                         .foregroundStyle(selectedDanmakuTab == index ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
@@ -437,8 +532,12 @@ struct LiveRoomView: View {
                     ContentUnavailableView("暂无 Super Chat", systemImage: "gift", description: Text("本直播间暂无 Super Chat 消息"))
                 case 2:
                     danmakuSettingsTab
-                default:
+                case 3:
                     blockListTab
+                case 4:
+                    replayListTab
+                default:
+                    danmakuListTab
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -491,6 +590,207 @@ struct LiveRoomView: View {
     private var danmakuSettingsTab: some View {
         DanmakuSettingsForm(settingsStore: settingsStore)
             .scrollContentBackground(.hidden)
+    }
+
+    // MARK: - Replay tab (build 25)
+
+    /// The room's recorded broadcasts. Only the five replay
+    /// platforms reach this tab; the others never show it.
+    /// A recording with several parts opens the part picker;
+    /// a single part plays at once. The list pages with a
+    /// 加载更多 button at the bottom.
+    private var replayListTab: some View {
+        Group {
+            if replayLoading, replayRecordings.isEmpty {
+                ContentUnavailableView {
+                    Label("加载回放中…", systemImage: "arrow.clockwise")
+                }
+            } else if let error = replayError, replayRecordings.isEmpty {
+                ContentUnavailableView {
+                    Label("回放加载失败", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("重试") { loadReplayIfNeeded() }
+                }
+            } else if replayRecordings.isEmpty {
+                ContentUnavailableView("暂无回放", systemImage: "play.rectangle", description: Text("该主播暂无公开的直播回放"))
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(replayRecordings) { recording in
+                            Button { Task { await playReplay(recording) } } label: {
+                                HStack(alignment: .top, spacing: 10) {
+                                    CoverImage(url: URL(string: recording.coverURL))
+                                        .frame(width: 120)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(recording.title)
+                                            .font(.subheadline.bold())
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                        Text(replayMetaLine(recording))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        if playerService.isArchiveMode, playerService.archiveTitle == recording.title {
+                                            Label("正在播放", systemImage: "play.fill")
+                                                .font(.caption.bold())
+                                                .foregroundStyle(HaoLiveDesign.liveRed)
+                                        }
+                                    }
+                                    Spacer()
+                                    if replayResolvingID == recording.id {
+                                        ProgressView()
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(replayResolvingID != nil)
+                        }
+                        if replayHasMore {
+                            Button(replayLoading ? "加载中…" : "加载更多") { loadMoreReplay() }
+                                .font(.subheadline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .disabled(replayLoading)
+                        }
+                    }
+                    .padding(.horizontal, HaoLiveDesign.pagePadding)
+                    .padding(.vertical, 8)
+                }
+            }
+        }
+    }
+
+    private func replayMetaLine(_ recording: ReplayRecording) -> String {
+        var parts: [String] = []
+        if let date = recording.publishedAt {
+            parts.append(replayDateFormatter.string(from: date))
+        } else if let label = recording.dateLabel, !label.isEmpty {
+            parts.append(label)
+        }
+        if recording.duration > 0 {
+            parts.append(formatTime(recording.duration))
+        }
+        if !recording.authorName.isEmpty {
+            parts.append(recording.authorName)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var replayDateFormatter: DateFormatter {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.locale = Locale(identifier: "zh_CN")
+        return formatter
+    }
+
+    private func loadReplayIfNeeded() {
+        guard ReplayService.supportsReplay(room.platform), replayAuthorID == nil, !replayLoading else { return }
+        replayLoading = true
+        replayError = nil
+        Task {
+            do {
+                let authorID = try await ReplayService.authorID(platform: room.platform, roomID: room.roomID)
+                let page = try await ReplayService.list(platform: room.platform, authorID: authorID, page: 1)
+                replayAuthorID = authorID
+                replayRecordings = page.recordings
+                replayPage = 1
+                replayHasMore = page.hasMore
+            } catch {
+                replayError = error.localizedDescription
+            }
+            replayLoading = false
+        }
+    }
+
+    private func loadMoreReplay() {
+        guard let authorID = replayAuthorID, replayHasMore, !replayLoading else { return }
+        replayLoading = true
+        Task {
+            do {
+                let page = try await ReplayService.list(platform: room.platform, authorID: authorID, page: replayPage + 1)
+                replayRecordings += page.recordings
+                replayPage += 1
+                replayHasMore = page.hasMore
+            } catch {
+                ToastCenter.shared.show(error.localizedDescription)
+            }
+            replayLoading = false
+        }
+    }
+
+    private func playReplay(_ recording: ReplayRecording) async {
+        guard replayResolvingID == nil else { return }
+        replayResolvingID = recording.id
+        defer { replayResolvingID = nil }
+        do {
+            let parts = try await ReplayService.parts(for: recording)
+            if parts.count > 1 {
+                replayPartPicker = ReplayPartChoice(recording: recording, parts: parts)
+                return
+            }
+            let qualities = try await ReplayService.qualities(for: recording, part: parts.first)
+            enterArchive(recording: recording, qualities: qualities)
+        } catch {
+            ToastCenter.shared.show(error.localizedDescription)
+        }
+    }
+
+    private func playReplayPart(_ recording: ReplayRecording, part: ReplayPart) async {
+        guard replayResolvingID == nil else { return }
+        replayResolvingID = recording.id
+        defer { replayResolvingID = nil }
+        do {
+            let qualities = try await ReplayService.qualities(for: recording, part: part)
+            enterArchive(recording: recording, qualities: qualities)
+        } catch {
+            ToastCenter.shared.show(error.localizedDescription)
+        }
+    }
+
+    /// Open the recording in the room's player (archive mode) and
+    /// stop the live danmaku feed — live chat does not belong on
+    /// a recording. The quality picker switches between the
+    /// recording's own renditions.
+    private func enterArchive(recording: ReplayRecording, qualities: [ReplayQuality]) {
+        replayStreams = qualities.map {
+            PlayStream(url: $0.url, quality: $0.label, line: "回放", headers: $0.headers, formatOverride: $0.format)
+        }
+        playerService.openArchive(streams: replayStreams, title: recording.title)
+        danmakuTask?.cancel()
+        danmakuTask = nil
+        visibleDanmaku = []
+    }
+
+    /// Back to the live stream and restart the live danmaku feed.
+    private func leaveArchive() {
+        playerService.leaveArchive()
+        if let site = playbackSite {
+            startDanmakuLoop(site: site)
+        }
+    }
+
+    /// Play/pause in archive mode. At the end of the recording the
+    /// play button restarts it from the beginning.
+    private func toggleArchivePlayPause() {
+        if playerService.archiveDuration > 0,
+           playerService.archivePosition >= playerService.archiveDuration - 1 {
+            playerService.seek(to: 0)
+            playerService.resume()
+        } else {
+            playerService.togglePlayPause()
+        }
+    }
+
+    private func formatTime(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        if h > 0 { return String(format: "%d:%02d:%02d", h, m, s) }
+        return String(format: "%d:%02d", m, s)
     }
 
     private var blockListTab: some View {
@@ -1515,4 +1815,12 @@ struct FullscreenPlayerView: View {
             volumeCard = nil
         }
     }
+}
+
+/// The multi-part picker for one recording (build 25): the sheet's
+/// item, one per recording.
+private struct ReplayPartChoice: Identifiable {
+    var id: String { recording.id }
+    var recording: ReplayRecording
+    var parts: [ReplayPart]
 }

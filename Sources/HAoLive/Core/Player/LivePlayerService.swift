@@ -76,6 +76,20 @@ final class LivePlayerService: ObservableObject {
     /// becomes ready. The room view shows this under the spinner.
     @Published private(set) var notice: String?
 
+    /// Archive (replay) mode (build 25): the room's player is
+    /// playing a recorded broadcast instead of the live stream.
+    /// Position/duration are the VOD timeline in seconds, fed by
+    /// the engine's time-pos/duration observation.
+    @Published private(set) var isArchiveMode = false
+    @Published private(set) var archivePosition: TimeInterval = 0
+    @Published private(set) var archiveDuration: TimeInterval = 0
+    @Published private(set) var archiveTitle: String = ""
+    /// The live streams to return to when leaving archive mode,
+    /// with the live quality/line preference at the time.
+    private var liveStreams: [PlayStream] = []
+    private var livePreferredQuality: String?
+    private var livePreferredLine: String?
+
     /// The one container view the room embeds (inline and fullscreen
     /// share it — only one shows at a time). The active engine's
     /// video view is pinned inside it.
@@ -141,6 +155,10 @@ final class LivePlayerService: ObservableObject {
         availableStreams = streams
         triedStreamIDs = []
         notice = nil
+        isArchiveMode = false
+        archivePosition = 0
+        archiveDuration = 0
+        archiveTitle = ""
         guard let best = StreamPicker.best(streams: streams, preferredQuality: preferredQuality, preferredLine: preferredLine) else {
             state = .failed("暂无可播放的线路")
             return
@@ -175,6 +193,10 @@ final class LivePlayerService: ObservableObject {
         engines = []
         triedStreamIDs = []
         notice = nil
+        isArchiveMode = false
+        archivePosition = 0
+        archiveDuration = 0
+        archiveTitle = ""
         engines = makeEngines()
         engineRecreated = false
         refreshedForEngine = false
@@ -186,14 +208,73 @@ final class LivePlayerService: ObservableObject {
         tryNextCandidate()
     }
 
-    /// Switch quality / line. Pure Live: switching does not
+    // MARK: - Archive (replay) mode
+
+    /// Play a recorded broadcast in the room's player (build 25).
+    /// `streams` are the replay's renditions, best first; the sweep
+    /// stays inside them, and the live streams are kept to return
+    /// to. The live danmaku feed is the view's job to pause while
+    /// a replay plays — a live chat does not belong on a recording.
+    func openArchive(streams: [PlayStream], title: String) {
+        guard !streams.isEmpty else {
+            state = .failed("暂无可播放的回放")
+            return
+        }
+        liveStreams = availableStreams
+        livePreferredQuality = currentStream?.quality
+        livePreferredLine = currentStream?.line
+        open(streams: streams, preferredQuality: streams.first?.quality, preferredLine: nil)
+        isArchiveMode = true
+        archiveTitle = title
+        archivePosition = 0
+        archiveDuration = 0
+    }
+
+    /// Back to the live stream: re-resolve fresh live URLs (the
+    /// saved ones may have expired) and reopen with the live
+    /// quality/line preference. With no live streams at all (an
+    /// offline room's replays), the player just stops.
+    func leaveArchive() {
+        isArchiveMode = false
+        archivePosition = 0
+        archiveDuration = 0
+        archiveTitle = ""
+        guard let refresh = sourceRefresh else {
+            if !liveStreams.isEmpty {
+                open(streams: liveStreams, preferredQuality: livePreferredQuality, preferredLine: livePreferredLine)
+            } else {
+                stop()
+            }
+            return
+        }
+        let generation = generation
+        state = .loading
+        Task {
+            let fresh = await refresh()
+            guard generation == self.generation else { return }
+            self.open(streams: fresh, preferredQuality: self.livePreferredQuality, preferredLine: self.livePreferredLine)
+        }
+    }
+
+    /// Seek in the archive timeline (VOD only).
+    func seek(to seconds: TimeInterval) {
+        guard isArchiveMode else { return }
+        activeEngine?.seek(to: seconds)
+        archivePosition = seconds
+    }
     /// rebuild the player — the switch happens on the current
     /// engine. Same quality, different line: switch at once. A
     /// quality change re-resolves first (the signed URL for the
     /// new tier may be stale by now), then switches on the same
     /// engine. No active engine yet: fall back to play().
+    /// Archive mode: the qualities are the replay's own list —
+    /// no live re-resolve, switch on the same engine directly.
     func switchStream(_ stream: PlayStream) {
         guard stream != currentStream else { return }
+        if isArchiveMode {
+            switchInEngine(stream)
+            return
+        }
         if stream.quality == currentStream?.quality {
             switchInEngine(stream)
             return
@@ -304,6 +385,10 @@ final class LivePlayerService: ObservableObject {
         lastErrorMessage = nil
         notice = nil
         engineName = "—"
+        isArchiveMode = false
+        archivePosition = 0
+        archiveDuration = 0
+        archiveTitle = ""
         state = .idle
     }
 
@@ -692,6 +777,16 @@ extension LivePlayerService: PlayerEngineDelegate {
         guard engine === activeEngine, state == .loading || state == .playing else { return }
         lastErrorMessage = message
         notice = message
+        // A replay ending is normal, not a failure: the recording
+        // finished — park at the end, paused, instead of failing
+        // over to the next rendition and then failing the room.
+        if isArchiveMode, message == "直播流已结束" {
+            cancelWatchdog()
+            notice = nil
+            archivePosition = archiveDuration
+            state = .paused
+            return
+        }
         // wzgrx recovery step 3: a presented-frame stall (GL black)
         // recreates the engine once. The fresh engine retries GL
         // and falls to the software renderer when GL cannot be
@@ -725,5 +820,11 @@ extension LivePlayerService: PlayerEngineDelegate {
         // buffer state shows; stale engines never rewrite the pill.
         guard engine === activeEngine else { return }
         engineName = displayName(for: engine)
+    }
+
+    func engine(_ engine: any PlayerEngine, didUpdatePosition position: TimeInterval, duration: TimeInterval) {
+        guard engine === activeEngine, isArchiveMode else { return }
+        archivePosition = position
+        if duration > 0 { archiveDuration = duration }
     }
 }

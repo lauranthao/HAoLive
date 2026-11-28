@@ -101,6 +101,10 @@ import UIKit
     /// values finally show it (userdata 4/5).
     nonisolated(unsafe) var cacheDuration: Double = 0
     nonisolated(unsafe) var pausedForCache: Bool = false
+    /// VOD timeline (archive playback): seconds. Written from the
+    /// event loop (time-pos / duration), read on the main actor.
+    nonisolated(unsafe) var playbackPosition: Double = 0
+    nonisolated(unsafe) var playbackDuration: Double = 0
 
     /// Pure Live's stall diagnostics (buffering_probe.dart /
     /// playback_stats.dart), ported to the tag in build 15:
@@ -117,6 +121,10 @@ import UIKit
     /// at most once a second, except a stall flip, which is
     /// immediate.
     nonisolated(unsafe) private var lastTagNotify: TimeInterval = 0
+
+    /// Position-notify throttle (build 25): time-pos moves every
+    /// frame, the UI needs it ~1/s; a duration change is immediate.
+    nonisolated(unsafe) private var lastPositionNotify: TimeInterval = 0
 
     /// A presented-frame stall marks the mpv engine unusable
     /// (canPlay false) so the sweep does not retry the same dead
@@ -386,6 +394,14 @@ import UIKit
         mpv_command_string(handle, "stop")
     }
 
+    /// Absolute seek (VOD only). mpv's seek command takes the target
+    /// in seconds; live streams have no timeline, so the service
+    /// only calls this in archive mode.
+    func seek(to seconds: TimeInterval) {
+        guard let handle, opened else { return }
+        mpv_command_string(handle, String(format: "seek %.3f absolute", max(0, seconds)))
+    }
+
     func setVideoFit(fill: Bool) {
         #if canImport(OpenGLES)
         if let glView = glVideoViewInstance {
@@ -560,8 +576,15 @@ import UIKit
         "frame-drop-count".withCString { name in
             _ = mpv_observe_property(handle, 7, name, MPV_FORMAT_INT64)
         }
-        "decoder-frame-drop-count".withCString { name in
-            _ = mpv_observe_property(handle, 8, name, MPV_FORMAT_INT64)
+        // Build 25 (archive playback): time-pos (userdata 9) and
+        // duration (userdata 10) — the VOD timeline. Live streams
+        // report a meaningless time-pos; the service only surfaces
+        // these in archive mode.
+        "time-pos".withCString { name in
+            _ = mpv_observe_property(handle, 9, name, MPV_FORMAT_DOUBLE)
+        }
+        "duration".withCString { name in
+            _ = mpv_observe_property(handle, 10, name, MPV_FORMAT_DOUBLE)
         }
     }
 
@@ -765,6 +788,20 @@ import UIKit
         Task { @MainActor in self.delegate?.engineCacheStateDidChange(self) }
     }
 
+    /// VOD timeline changed: hop to the main actor with the stored
+    /// position/duration. Throttled to once a second for position;
+    /// a duration change is immediate.
+    nonisolated private func notifyPositionChanged(immediate: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if !immediate, now - lastPositionNotify < 1.0 { return }
+        lastPositionNotify = now
+        let position = playbackPosition
+        let duration = playbackDuration
+        Task { @MainActor in
+            self.delegate?.engine(self, didUpdatePosition: position, duration: duration)
+        }
+    }
+
     /// nonisolated (called from the event loop): renderSize is
     /// nonisolated(unsafe) — written here, read by the render thread
     /// — so it is updated directly, no hop.
@@ -839,6 +876,30 @@ import UIKit
             guard value != decoderDroppedFrames else { return }
             decoderDroppedFrames = value
             notifyCacheStateChanged()
+            return
+        }
+        // time-pos (userdata 9) and duration (userdata 10) are
+        // doubles: the VOD timeline. mpv reports time-pos as -inf
+        // before the first frame and duration as inf for live
+        // streams — both are clamped to >= 0 here; the service
+        // only surfaces them in archive mode anyway. Duration
+        // changes notify immediately (the seek bar needs it as
+        // soon as it is known); position notifies at most 1/s.
+        if event.reply_userdata == 9 {
+            guard property.format == MPV_FORMAT_DOUBLE, let valuePtr = property.data else { return }
+            let value = valuePtr.assumingMemoryBound(to: Double.self).pointee
+            guard value.isFinite else { return }
+            playbackPosition = max(0, value)
+            notifyPositionChanged()
+            return
+        }
+        if event.reply_userdata == 10 {
+            guard property.format == MPV_FORMAT_DOUBLE, let valuePtr = property.data else { return }
+            let value = valuePtr.assumingMemoryBound(to: Double.self).pointee
+            guard value.isFinite else { return }
+            let oldSeconds = Int(playbackDuration)
+            playbackDuration = max(0, value)
+            if Int(playbackDuration) != oldSeconds { notifyPositionChanged(immediate: true) }
             return
         }
         guard property.format == MPV_FORMAT_INT64, let valuePtr = property.data else { return }

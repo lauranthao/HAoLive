@@ -123,6 +123,12 @@
 		1F4A9C02D7E511AA88B0C3D6 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3D5; };
 		1F4A9C02D7E511AA88B0C3DF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WallpaperSettingsView.swift; sourceTree = "<group>"; };
 		1F4A9C02D7E511AA88B0C3E0 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3DF; };
+		1F4A9C02D7E511AA88B0C3E1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayModels.swift; sourceTree = "<group>"; };
+		1F4A9C02D7E511AA88B0C3E2 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3E1; };
+		1F4A9C02D7E511AA88B0C3E3 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyuVodSigner.swift; sourceTree = "<group>"; };
+		1F4A9C02D7E511AA88B0C3E4 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3E3; };
+		1F4A9C02D7E511AA88B0C3E5 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayService.swift; sourceTree = "<group>"; };
+		1F4A9C02D7E511AA88B0C3E6 = {isa = PBXBuildFile; fileRef = 1F4A9C02D7E511AA88B0C3E5; };
 		AB14EAB4053A91556FE61A1A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DanmakuOverlayView.swift; sourceTree = "<group>"; };
 		0D40596E74CCDE7CD3E1C01E = {isa = PBXBuildFile; fileRef = AB14EAB4053A91556FE61A1A; };
 		0FAFE1FB4EFC8A9AFB3E6469 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QualityPickerView.swift; sourceTree = "<group>"; };
@@ -391,6 +397,17 @@
 			path = Storage;
 			sourceTree = "<group>";
 		};
+		1F4A9C02D7E511AA88B0C3E7 = {
+			isa = PBXGroup;
+			children = (
+				1F4A9C02D7E511AA88B0C3E1,
+				1F4A9C02D7E511AA88B0C3E3,
+				1F4A9C02D7E511AA88B0C3E5,
+			);
+			name = Replay;
+			path = Replay;
+			sourceTree = "<group>";
+		};
 		4CEC6835386DE4704668B415 = {
 			isa = PBXGroup;
 			children = (
@@ -491,6 +508,7 @@
 				4263957B4D93EA5617C2FA95,
 				537D51A7B63624CD653391B4,
 				BF85A818CBD222B5A13A22CF,
+				1F4A9C02D7E511AA88B0C3E7,
 			);
 			name = Core;
 			path = Core;
@@ -596,6 +614,9 @@
 				1F4A9C02D7E511AA88B0C3D2,
 				1F4A9C02D7E511AA88B0C3D6,
 				1F4A9C02D7E511AA88B0C3E0,
+				1F4A9C02D7E511AA88B0C3E2,
+				1F4A9C02D7E511AA88B0C3E4,
+				1F4A9C02D7E511AA88B0C3E6,
 				0D40596E74CCDE7CD3E1C01E,
 				8A0F735D55186E041D5AFAF2,
 				1F4A9C02D7E511AA88B0C3D4,

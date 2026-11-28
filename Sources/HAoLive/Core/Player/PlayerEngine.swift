@@ -48,6 +48,10 @@ import UIKit
     func pause()
     func stop()
 
+    /// Seek to a position (VOD only: archive playback). Live streams
+    /// have no seekable timeline — a seek there is a no-op.
+    func seek(to seconds: TimeInterval)
+
     /// Video fit: false = aspect-fit (letterbox), true = fill
     /// (crop). Pure Live's video-fit button cycles the fit list.
     func setVideoFit(fill: Bool)
@@ -76,4 +80,9 @@ import UIKit
     /// Cache state changed (buffered seconds or stall flip): the
     /// service refreshes the on-screen tag.
     func engineCacheStateDidChange(_ engine: any PlayerEngine)
+
+    /// VOD position/duration update (seconds). Sent throttled (~1/s)
+    /// while an engine plays; the service only surfaces it in
+    /// archive mode — a live stream's time-pos is not a timeline.
+    func engine(_ engine: any PlayerEngine, didUpdatePosition position: TimeInterval, duration: TimeInterval)
 }
