@@ -840,7 +840,7 @@ struct LiveRoomView: View {
     private func leaveArchive() {
         playerService.leaveArchive()
         if let site = playbackSite {
-            startDanmakuLoop(site: site)
+            startDanmakuLoop(site: site, room: currentRoom)
         }
     }
 
