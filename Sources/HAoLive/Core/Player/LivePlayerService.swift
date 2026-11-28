@@ -976,10 +976,17 @@ final class LivePlayerService: ObservableObject {
     /// returns nothing. Does not switch anything — the caller
     /// decides what to play.
     private func refreshOnce() async -> [PlayStream]? {
-        guard let refresh = sourceRefresh else { return nil }
+        guard sourceRefresh != nil else { return nil }
         recoveryRefreshes += 1
         let fresh: [PlayStream]? = await withThrowingTaskGroup(of: [PlayStream]?.self) { group in
-            group.addTask { () -> [PlayStream]? in await refresh() }
+            // The task-group child captures only self (MainActor-isolated,
+            // allowed in a @Sendable closure) and hops back to the
+            // MainActor to run the refresher. Capturing the `sourceRefresh`
+            // closure itself is a compile error on Xcode 26.2 — it is a
+            // non-Sendable local, and passing it as a 'sending' parameter
+            // risks data races (primary #80, one error at 982:19 repeated
+            // 20 times, once per file in the batch compile).
+            group.addTask { await self.runSourceRefresh() }
             group.addTask {
                 try? await Task.sleep(for: .seconds(12))
                 return nil
@@ -990,6 +997,14 @@ final class LivePlayerService: ObservableObject {
         }
         guard let fresh, !fresh.isEmpty else { return nil }
         return fresh
+    }
+
+    /// Runs the room view's refresher, always on the MainActor. Split
+    /// out of refreshOnce() so the task-group child never receives the
+    /// non-Sendable closure value itself (see above).
+    private func runSourceRefresh() async -> [PlayStream]? {
+        guard let refresh = sourceRefresh else { return nil }
+        return await refresh()
     }
 
     /// The next line the sweep has not tried yet, if any — the
