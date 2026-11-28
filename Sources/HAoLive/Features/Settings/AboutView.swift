@@ -198,6 +198,9 @@ private struct DisclaimerSheet: View {
 struct ChangelogView: View {
     var body: some View {
         List {
+            Section("0.1.0 build 32") {
+                Text("只修编译：新加的填充输入框样式写错了协议里的类型名，构建因此编不过；改一个词，别的没动。")
+            }
             Section("0.1.0 build 31") {
                 Text("只修编译：卡顿重连的 12 秒刷新超时原来把“刷新地址的函数”直接传进并行任务组，Xcode 26.2 判定有数据竞争风险、整批 20 个文件都编不过。改成任务组只抓播放器自己、回到主线程再调刷新函数，刷新逻辑本身没动。")
             }

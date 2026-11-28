@@ -6,7 +6,11 @@ import SwiftUI
 /// system roundedBorder style, which is the only grey-bordered
 /// outlier in dark mode.
 struct FilledTextFieldStyle: TextFieldStyle {
-    func _body(configuration: TextField<Self.Label>) -> some View {
+    // NOTE: the protocol's label associated type is `_Label`
+    // (underscore) — `Self.Label` does not exist and fails
+    // conformance (primary #81). `swiftc -parse` cannot catch
+    // this; only xcodebuild can.
+    func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
