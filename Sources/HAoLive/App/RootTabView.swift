@@ -66,6 +66,15 @@ struct RootTabView: View {
         }
         .accentColor(HaoLiveDesign.liveRed)
         .background(TabReselectMonitor { index in popToRoot(index: index) })
+        // In-app updater sheet (HAo Music parity): attached at the root
+        // so a launch-time check can surface it from any tab. It MUST
+        // come before the settings sheet: with two sheets on the same
+        // view, the first one wins, and the updater has to be able to
+        // pop while Settings is open (build 23: it was after Settings
+        // and never appeared — tapping 检查更新 did nothing).
+        .sheet(isPresented: $updater.showSheet) {
+            LiveUpdaterSheet()
+        }
         .sheet(isPresented: $showingSettings) {
             NavigationStack {
                 SettingsView()
@@ -75,11 +84,6 @@ struct RootTabView: View {
                         }
                     }
             }
-        }
-        // In-app updater sheet (HAo Music parity): attached at the root
-        // so a launch-time check can surface it from any tab.
-        .sheet(isPresented: $updater.showSheet) {
-            LiveUpdaterSheet()
         }
         // The room cover: swipe down (or the header's chevron) to
         // close; on iOS 18+ it zooms back to the card it came from.
