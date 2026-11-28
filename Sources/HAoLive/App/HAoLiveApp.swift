@@ -59,6 +59,9 @@ struct HAoLiveApp: App {
                     // quality; the monitor must be running before
                     // any room opens.
                     NetworkTypeMonitor.shared.start()
+                    // Silent launch-time update check (HAo Music parity):
+                    // the sheet only appears when a newer build exists.
+                    LiveUpdater.shared.check(interactive: false)
                 }
         }
     }

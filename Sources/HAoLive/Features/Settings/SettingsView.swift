@@ -13,29 +13,7 @@ struct SettingsView: View {
     @State private var toolboxRoom: LiveRoom?
     @State private var toolboxMessage: String?
     @State private var isFetchingStreamLink = false
-    @State private var updateStatus: UpdateStatus = .unknown
-
-    private enum UpdateStatus {
-        case unknown
-        case checking
-        case latest
-        case available(String)
-        case failed
-    }
-
-    private struct ReleaseJSON: Decodable {
-        var tagName: String
-    }
-
-    /// docs/version.json: the published (version, build). The tag
-    /// alone cannot tell build 7 from build 8 — same lesson as
-    /// HAo Music's updater. RULE: every build bump must update
-    /// docs/version.json in the same commit.
-    private struct VersionJSON: Decodable {
-        var version: String
-        var build: Int
-        var ipa: String?
-    }
+    @StateObject private var updater = LiveUpdater.shared
 
     private var appVersionText: String {
         let info = Bundle.main.infoDictionary
@@ -191,59 +169,39 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Update check
+    // MARK: - Update check (HAo Music's in-app updater, ported)
 
+    /// The row only shows the state; the sheet (TrollStore install /
+    /// IPA download) is attached at the root in RootTabView, so a
+    /// launch-time check can surface it from any tab.
     private var updateRow: some View {
         HStack {
             Text("检查更新")
             Spacer()
-            switch updateStatus {
-            case .unknown:
-                Button("检查") { Task { await checkForUpdate() } }
-            case .checking:
+            switch updater.phase {
+            case .idle:
+                Button("检查") { updater.check(interactive: true) }
+            case .checking, .downloading:
                 ProgressView()
-            case .latest:
+            case .upToDate:
                 Text("已是最新版本")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-            case .available(let tag):
-                Button("有新版本 \(tag)") {
-                    if let url = URL(string: "https://github.com/lauranthao/HAoLive/releases") {
-                        UIApplication.shared.open(url)
-                    }
+            case .available(let release):
+                Button("有新版本 \(release.displayVersion)") {
+                    updater.showSheet = true
                 }
+            case .readyToInstall:
+                Button("IPA 已下载") {
+                    updater.showSheet = true
+                }
+            case .handedOff:
+                Text("已移交 TrollStore 安装")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             case .failed:
-                Button("检查失败，点此重试") { Task { await checkForUpdate() } }
+                Button("检查失败，点此重试") { updater.check(interactive: true) }
             }
-        }
-    }
-
-    private func checkForUpdate() async {
-        updateStatus = .checking
-        let info = Bundle.main.infoDictionary
-        let currentVersion = info?["CFBundleShortVersionString"] as? String ?? ""
-        let currentBuild = Int(info?["CFBundleVersion"] as? String ?? "") ?? 0
-        // Primary: docs/version.json compares (version, build).
-        // Unreachable (Pages off) -> fall back to the tag.
-        if let url = URL(string: "https://lauranthao.github.io/HAoLive/version.json"),
-           let (data, response) = try? await URLSession.shared.data(from: url),
-           let http = response as? HTTPURLResponse, http.statusCode == 200,
-           let latest = try? JSONDecoder().decode(VersionJSON.self, from: data) {
-            let newerVersion = latest.version.compare(currentVersion, options: .numeric) == .orderedDescending
-            let newerBuild = latest.version == currentVersion && latest.build > currentBuild
-            updateStatus = (newerVersion || newerBuild) ? .available("v\(latest.version)") : .latest
-            return
-        }
-        do {
-            let url = URL(string: "https://api.github.com/repos/lauranthao/HAoLive/releases/latest")!
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let decoder = JSONDecoder()
-            decoder.keyDecodingStrategy = .convertFromSnakeCase
-            let release = try decoder.decode(ReleaseJSON.self, from: data)
-            let latest = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
-            updateStatus = latest == currentVersion ? .latest : .available(release.tagName)
-        } catch {
-            updateStatus = .failed
         }
     }
 

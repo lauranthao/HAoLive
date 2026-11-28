@@ -14,6 +14,7 @@ private enum LiveTab: Hashable {
 struct RootTabView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @StateObject private var toasts = ToastCenter.shared
+    @StateObject private var updater = LiveUpdater.shared
 
     @State private var selectedTab: LiveTab = .favorites
     @State private var favoritesPath = NavigationPath()
@@ -67,6 +68,11 @@ struct RootTabView: View {
                         }
                     }
             }
+        }
+        // In-app updater sheet (HAo Music parity): attached at the root
+        // so a launch-time check can surface it from any tab.
+        .sheet(isPresented: $updater.showSheet) {
+            LiveUpdaterSheet()
         }
         // HAoMusic's top toast overlay (same spot, same animation).
         .overlay(alignment: .top) {
