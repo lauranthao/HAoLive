@@ -67,14 +67,22 @@ struct CategoryRoomsView: View {
         do {
             let newRooms = try await site.categoryRooms(category, page: targetPage)
             if reset {
-                rooms = newRooms
-                page = 1
+                // A refresh that comes back empty keeps the rooms
+                // already shown — same rule as the category grid:
+                // an empty reply (verification page, rate limit)
+                // must not wipe good data. Only the first load
+                // may show empty.
+                if !newRooms.isEmpty || rooms.isEmpty {
+                    rooms = newRooms
+                    page = 1
+                    canLoadMore = !newRooms.isEmpty
+                }
             } else {
                 let seen = Set(rooms.map(\.id))
                 rooms.append(contentsOf: newRooms.filter { !seen.contains($0.id) })
                 page = targetPage
+                canLoadMore = !newRooms.isEmpty
             }
-            canLoadMore = !newRooms.isEmpty
         } catch {
             if reset {
                 roomsError = error.localizedDescription

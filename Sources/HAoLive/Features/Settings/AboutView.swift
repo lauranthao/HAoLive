@@ -198,6 +198,9 @@ private struct DisclaimerSheet: View {
 struct ChangelogView: View {
     var body: some View {
         List {
+            Section("0.1.0 build 27") {
+                Text("分区刷新修了：刷新时接口偶尔回一个空列表，以前直接拿空列表把原来有的数据盖掉，刷一下分区就没了；现在回空就不盖，原来的数据留着，只有第一次加载没数据才显示空。分区和分区里的房间都一样。")
+            }
             Section("0.1.0 build 26") {
                 Text("壁纸修了：照片改贴在每个页面后面——以前贴在 TabView 后面，被导航栏盖住，选了也不显示。备份导出/导入按 Pure Live 重做：先写进 app 的“备份”文件夹再分享出去，导入用系统文件选择器、读文件不卡界面，一次只能做一个。壁纸前面不加图标。全 app 按钮和开关改成红色。加载更多按钮居中，历史/搜索行的边距和其他页面对齐。")
             }

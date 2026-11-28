@@ -162,7 +162,12 @@ struct CategoriesView: View {
         guard let site = SiteRegistry.site(for: selectedPlatform) else { return }
         isLoadingCategories = true
         defer { isLoadingCategories = false }
-        if let list = try? await site.categories() {
+        guard let list = try? await site.categories() else { return }
+        // A refresh must never wipe good data: a reply that comes
+        // back empty (a verification page, a rate-limited empty
+        // list) keeps the categories already shown. Only the
+        // first load may show empty.
+        if !list.isEmpty || categories.isEmpty {
             categories = list
         }
     }
