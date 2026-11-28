@@ -555,23 +555,17 @@ struct LiveRoomView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 6) {
                             ForEach(visibleDanmaku) { item in
-                                HStack(alignment: .top, spacing: 6) {
-                                    Text(item.user)
-                                        .font(.caption.bold())
-                                        .foregroundStyle(.secondary)
-                                    Text(item.text)
-                                        .font(.subheadline)
-                                }
-                                .id(item.id)
-                                .contextMenu {
-                                    if item.user != "我" && !settingsStore.blockedUsers.contains(item.user) {
-                                        Button("屏蔽该用户", role: .destructive) {
-                                            settingsStore.blockedUsers.append(item.user)
-                                            danmakuEngine = makeDanmakuEngine()
-                                            ToastCenter.shared.show("已屏蔽该用户")
+                                DanmakuListRow(item: item, platform: room.platform)
+                                    .id(item.id)
+                                    .contextMenu {
+                                        if item.user != "我" && !settingsStore.blockedUsers.contains(item.user) {
+                                            Button("屏蔽该用户", role: .destructive) {
+                                                settingsStore.blockedUsers.append(item.user)
+                                                danmakuEngine = makeDanmakuEngine()
+                                                ToastCenter.shared.show("已屏蔽该用户")
+                                            }
                                         }
                                     }
-                                }
                             }
                         }
                         .padding(.horizontal, HaoLiveDesign.pagePadding)
@@ -1826,4 +1820,125 @@ private struct ReplayPartChoice: Identifiable {
     var id: String { recording.id }
     var recording: ReplayRecording
     var parts: [ReplayPart]
+}
+
+/// One danmaku line in the 弹幕列表 tab, after Pure Live's chat
+/// list (badges → fan medal → level → name → words, in that
+/// order). The medal pill takes the medal's native gradient when
+/// the platform provides it (Bilibili), else the platform's tier
+/// colour at 16% (Douyu/Huya), else the platform colour. "Lv.N"
+/// is Douyu only. The name takes the name colour, else the
+/// message colour, adjusted until it reads at 4.5:1; white and
+/// black mean "no colour" and fall back to secondary. The words
+/// stay the default content colour.
+private struct DanmakuListRow: View {
+    let item: DanmakuItem
+    let platform: LivePlatform
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
+    /// The list background, for the contrast math.
+    private var backgroundHex: String { isDark ? "#000000" : "#FFFFFF" }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 4) {
+            ForEach(item.badges, id: \.self) { url in
+                AsyncImage(url: URL(string: url)) { image in
+                    image.resizable().scaledToFit()
+                } placeholder: {
+                    Color.clear
+                }
+                .frame(width: 14, height: 14)
+            }
+            if !item.fansName.isEmpty {
+                Text(medalText)
+                    .font(.caption2.bold())
+                    .foregroundStyle(medalInk)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(medalBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay {
+                        if !item.fansBorderHex.isEmpty {
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(Color(hex: item.fansBorderHex), lineWidth: 1)
+                        }
+                    }
+            }
+            if platform == .douyu, !item.userLevel.isEmpty {
+                Text("Lv.\(item.userLevel)")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color(hex: DanmakuColors.douyuUserLevelHex(level: Int(item.userLevel) ?? 0, dark: isDark)))
+            }
+            if !item.user.isEmpty {
+                Text("\(item.user)：")
+                    .font(.caption.bold())
+                    .foregroundStyle(nameColor)
+            }
+            Text(item.text)
+                .font(.subheadline)
+        }
+    }
+
+    private var medalText: String {
+        item.fansLevel.isEmpty ? item.fansName : "\(item.fansName) \(item.fansLevel)"
+    }
+
+    /// The medal's tier colour (Douyu/Huya tables), or nil when
+    /// the medal carries native colours or the platform has no
+    /// table.
+    private var tierHex: String? {
+        let level = Int(item.fansLevel) ?? 0
+        switch platform {
+        case .douyu: return DanmakuColors.douyuFanBadgeHex(level: level, dark: isDark)
+        case .huya: return DanmakuColors.huyaFanBadgeHex(level: level, dark: isDark)
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private var medalBackground: some View {
+        if !item.fansStartHex.isEmpty {
+            LinearGradient(
+                colors: [
+                    Color(hex: item.fansStartHex),
+                    Color(hex: item.fansEndHex.isEmpty ? item.fansStartHex : item.fansEndHex),
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        } else if let tierHex {
+            Color(hex: tierHex).opacity(0.16)
+        } else {
+            Color(hex: platform.colorHex)
+        }
+    }
+
+    private var medalInk: Color {
+        if !item.fansStartHex.isEmpty {
+            // Native gradient: black ink when the darkest end
+            // reads better on black than the lightest end reads
+            // on white, else white ink.
+            let start = DanmakuColors.luminance(item.fansStartHex)
+            let end = DanmakuColors.luminance(item.fansEndHex.isEmpty ? item.fansStartHex : item.fansEndHex)
+            let darkest = min(start, end), lightest = max(start, end)
+            let onBlack = (darkest + 0.05) / 0.05
+            let onWhite = 1.05 / (lightest + 0.05)
+            return onBlack >= onWhite ? .black : .white
+        }
+        if let tierHex {
+            let blended = DanmakuColors.blend(tierHex, alpha: 0.16, over: backgroundHex)
+            return Color(hex: DanmakuColors.readable(tierHex, on: blended))
+        }
+        return .white
+    }
+
+    private var nameColor: Color {
+        let hex = item.nameColorHex.isEmpty ? item.colorHex : item.nameColorHex
+        if let readable = DanmakuColors.chatNameHex(hex, on: backgroundHex) {
+            return Color(hex: readable)
+        }
+        return .secondary
+    }
 }

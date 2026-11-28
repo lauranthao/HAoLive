@@ -96,7 +96,9 @@ enum HuyaDanmaku {
     }
 
     /// Parse a MessageNotice payload: user = tUserInfo.sNickName,
-    /// text = sContent, colour = tBulletFormat.iFontColor (-1 = white).
+    /// text = sContent, colour = tBulletFormat.iFontColor (0 or
+    /// less is white), fan medal = BadgeInfo (app 10400) in the
+    /// decorations at tags 8/9/12/15 (name = tag 3, level = tag 4).
     static func parseMessageNotice(_ data: Data, roomID: String) -> DanmakuItem? {
         var notice = TarsReader(data: data)
         var user = ""
@@ -107,17 +109,41 @@ enum HuyaDanmaku {
         guard let text = notice.readString(tag: 3), !text.isEmpty else { return nil }
         var color = 0xFFFFFF
         if var format = notice.readStruct(tag: 6) {
-            if let fontColor = format.readInt(tag: 0), fontColor != -1 {
+            if let fontColor = format.readInt(tag: 0), fontColor > 0 {
                 color = Int(fontColor & 0xFFFFFF)
             }
             guard notice.skipStructBody() else { return nil }
         }
+        let medal = fanBadge(&notice)
         return DanmakuItem(
             roomID: roomID,
             user: user,
             text: text,
-            colorHex: String(format: "#%06X", color)
+            colorHex: String(format: "#%06X", color),
+            fansName: medal.name,
+            fansLevel: medal.level
         )
+    }
+
+    /// The fan medal in a MessageNotice's decorations: only app
+    /// 10400 (BadgeInfo) counts — nobility and activity
+    /// decorations must not be read as fan medals. A malformed
+    /// decoration never discards an otherwise valid chat.
+    private static func fanBadge(_ notice: inout TarsReader) -> (name: String, level: String) {
+        for tag in [8, 9, 12, 15] {
+            guard var items = notice.readStructList(tag: tag) else { continue }
+            for index in items.indices {
+                guard let app = items[index].readInt(tag: 0), app == 10400,
+                      let bytes = items[index].readBytes(tag: 2) else { continue }
+                var badge = TarsReader(data: bytes)
+                let name = (badge.readString(tag: 3) ?? "").trimmingCharacters(in: .whitespaces)
+                let level = badge.readInt(tag: 4) ?? 0
+                if !name.isEmpty && level > 0 {
+                    return (name, "\(level)")
+                }
+            }
+        }
+        return ("", "")
     }
 
     private static func fetchRoomIDs(roomID: String) async -> RoomIDs? {

@@ -85,8 +85,17 @@ enum BigoDanmaku {
             user: (json["n"].stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
             text: text,
             colorHex: "",
-            timestamp: timestamp
+            timestamp: timestamp,
+            userLevel: userLevel(from: payload)
         )
+    }
+
+    /// The sender's grade (`grade` on the outer payload, digits
+    /// only); empty when absent or not numeric.
+    private static func userLevel(from payload: JSONValue) -> String {
+        let grade = payload["grade"].stringValue ?? ""
+        guard !grade.isEmpty, grade.allSatisfy(\.isNumber) else { return "" }
+        return grade
     }
 
     /// A guest device id (Pure Live's _newDeviceId).

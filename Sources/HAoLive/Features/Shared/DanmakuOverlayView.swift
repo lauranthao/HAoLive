@@ -96,8 +96,10 @@ struct DanmakuOverlayView: View {
 
     /// Rough CJK width: one full-width glyph per character at the
     /// font size. Overestimating only adds spacing between messages.
+    /// The flying line shows the message only (Pure Live's overlay
+    /// renders text segments, no name or medal).
     private func estimatedWidth(for item: DanmakuItem) -> CGFloat {
-        CGFloat(item.user.count + 1 + item.text.count) * fontSize
+        CGFloat(item.text.count) * fontSize
     }
 }
 
@@ -116,10 +118,13 @@ private struct DanmakuLaneRow: View {
     @State private var x: CGFloat?
 
     var body: some View {
-        Text("\(laneItem.item.user) \(laneItem.item.text)")
+        // The flying line is the message only, in the message's
+        // own colour (white when the platform gives none) — the
+        // name and medal live in the danmaku list, not on the video.
+        Text(laneItem.item.text)
             .font(.system(size: fontSize, weight: Self.weight(for: fontWeight)))
             .tracking(letterSpacing)
-            .foregroundStyle(.white.opacity(opacity))
+            .foregroundStyle(messageColor.opacity(opacity))
             .shadow(color: strokeEnabled ? .black.opacity(0.85) : .clear, radius: strokeWidth)
             .offset(x: x ?? containerWidth)
             .onAppear {
@@ -128,6 +133,15 @@ private struct DanmakuLaneRow: View {
                     x = -(laneItem.textWidth + 40)
                 }
             }
+    }
+
+    /// The message's own colour; pure black reads as "no colour"
+    /// (Bilibili/Huya send 0 for the default) and falls back to
+    /// white so the line never flies invisible.
+    private var messageColor: Color {
+        let hex = laneItem.item.colorHex
+        if hex.isEmpty || hex == "#000000" { return .white }
+        return Color(hex: hex)
     }
 
     private static func weight(for value: Int) -> Font.Weight {

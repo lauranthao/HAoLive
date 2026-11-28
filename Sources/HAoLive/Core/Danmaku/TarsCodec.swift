@@ -319,4 +319,19 @@ struct TarsReader {
         guard let type = readField(tag: tag), type == TarsType.structBegin else { return nil }
         return TarsReader(data: data, offset: offset)
     }
+
+    /// Read a list of structs at a tag. Each element carries its
+    /// own struct-begin head; the returned sub-readers are
+    /// positioned at each element's first field.
+    mutating func readStructList(tag: Int) -> [TarsReader]? {
+        guard let type = readField(tag: tag), type == TarsType.list else { return nil }
+        guard let count = readInt(tag: 0), count >= 0, count <= 1000 else { return nil }
+        var out: [TarsReader] = []
+        for _ in 0..<count {
+            guard let (_, elemType) = readHead(), elemType == TarsType.structBegin else { return nil }
+            out.append(TarsReader(data: data, offset: offset))
+            guard skipStructBody() else { return nil }
+        }
+        return out
+    }
 }

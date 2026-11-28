@@ -50,7 +50,9 @@
 		59E774425EF54494C45A8078 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinDanmaku.swift; sourceTree = "<group>"; };
 		C079D200C65C0C889EC47FD3 = {isa = PBXBuildFile; fileRef = 59E774425EF54494C45A8078; };
 		F3B4C226B25753CB65844F87 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TarsCodec.swift; sourceTree = "<group>"; };
+		1F5B8C03D7E511AA88B0C3F0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DanmakuColors.swift; sourceTree = "<group>"; };
 		824EB3C2FD64E58D4B40935A = {isa = PBXBuildFile; fileRef = F3B4C226B25753CB65844F87; };
+		1F5B8C03D7E511AA88B0C3F1 = {isa = PBXBuildFile; fileRef = 1F5B8C03D7E511AA88B0C3F0; };
 		05EC80EAA4674B8360FE5CC6 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HuyaDanmaku.swift; sourceTree = "<group>"; };
 		DAD0B7F207729977F3CC2C4B = {isa = PBXBuildFile; fileRef = 05EC80EAA4674B8360FE5CC6; };
 		2B8CA479931B9CB7C4B010D7 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KuaishouDanmaku.swift; sourceTree = "<group>"; };
@@ -294,6 +296,7 @@
 				55E282B2F8695446F32CB391,
 				59E774425EF54494C45A8078,
 				F3B4C226B25753CB65844F87,
+				1F5B8C03D7E511AA88B0C3F0,
 				05EC80EAA4674B8360FE5CC6,
 				2B8CA479931B9CB7C4B010D7,
 				6C72F4CDCB25E889B85A651E,
@@ -581,6 +584,7 @@
 				9D3D032E6D77B1DCF0F5DD1F,
 				C079D200C65C0C889EC47FD3,
 				824EB3C2FD64E58D4B40935A,
+				1F5B8C03D7E511AA88B0C3F1,
 				DAD0B7F207729977F3CC2C4B,
 				7B4D74102E482B2DAAC9DEC7,
 				9FEDB5C389EEF0F11E675D43,

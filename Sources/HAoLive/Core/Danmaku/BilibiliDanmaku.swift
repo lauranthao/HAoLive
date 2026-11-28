@@ -76,18 +76,86 @@ enum BilibiliDanmaku {
     }
 
     /// Parse one op-5 command body. Only DANMU_MSG yields an item.
+    /// Colour is info[0][3] (0 is white); the fan medal comes
+    /// from the rich user in info[0][15] (`user.medal`) or the
+    /// legacy info[3] (`[level, name, …]`), with its native
+    /// gradient colours.
     static func parseCommand(_ body: Data, roomID: String) -> DanmakuItem? {
         guard let json = JSONValue.parse(body),
               json["cmd"].stringValue == "DANMU_MSG" else { return nil }
         let info = json["info"]
         guard let text = info[1].stringValue, !text.isEmpty else { return nil }
         let user = info[2][1].stringValue ?? ""
-        let color = info[0][3].intValue ?? 0xFFFFFF
+        let color = info[0][3].intValue ?? 0
+        let medal = medal(from: info)
         return DanmakuItem(
             roomID: roomID,
             user: user,
             text: text,
-            colorHex: String(format: "#%06X", color)
+            colorHex: String(format: "#%06X", color == 0 ? 0xFFFFFF : color),
+            fansName: medal.name,
+            fansLevel: medal.level,
+            fansStartHex: medal.startHex,
+            fansEndHex: medal.endHex,
+            fansBorderHex: medal.borderHex
+        )
+    }
+
+    /// The fan medal the sender wears: `user.medal{name, level}`
+    /// of the rich user in info[0][15], else the legacy info[3]
+    /// (`[level, name, streamer, room, …]`); empty without a name.
+    /// Colours are the medal's own: rich `color_start`/`color`/
+    /// `color_end`/`color_border`, else legacy indices 8 (or 4) /
+    /// 9 / 7. Only colours belonging to the selected medal are
+    /// used, never another badge's.
+    private static func medal(from info: JSONValue) -> (name: String, level: String, startHex: String, endHex: String, borderHex: String) {
+        func levelText(_ value: JSONValue) -> String {
+            guard let n = value.intValue, n > 0 else { return "" }
+            return "\(n)"
+        }
+        func colorHex(_ value: JSONValue) -> String? {
+            guard let n = value.intValue, n >= 0, n <= 0xFFFFFF else { return nil }
+            return String(format: "#%06X", n)
+        }
+        // Rich path: info[0][15] is a JSON string with the user.
+        if let richString = info[0][15].stringValue,
+           let richData = richString.data(using: .utf8),
+           let rich = JSONValue.parse(richData) {
+            let medalValue = rich["user"]["medal"]
+            if let name = medalValue["name"].stringValue?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
+                let level = levelText(medalValue["level"])
+                if let start = colorHex(medalValue["color_start"]) ?? colorHex(medalValue["color"]) {
+                    return (name, level, start, colorHex(medalValue["color_end"]) ?? "", colorHex(medalValue["color_border"]) ?? "")
+                }
+                // Same medal as the legacy one but no native colour:
+                // fall back to the legacy colours.
+                let legacy = medal(fromLegacy: info[3])
+                if legacy.name == name && legacy.level == level {
+                    return (name, level, legacy.startHex, legacy.endHex, legacy.borderHex)
+                }
+                return (name, level, "", "", "")
+            }
+        }
+        return medal(fromLegacy: info[3])
+    }
+
+    private static func medal(fromLegacy legacy: JSONValue) -> (name: String, level: String, startHex: String, endHex: String, borderHex: String) {
+        let name = legacy[1].stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard !name.isEmpty else { return ("", "", "", "", "") }
+        let level: String = {
+            guard let n = legacy[0].intValue, n > 0 else { return "" }
+            return "\(n)"
+        }()
+        func colorHex(_ value: JSONValue) -> String? {
+            guard let n = value.intValue, n >= 0, n <= 0xFFFFFF else { return nil }
+            return String(format: "#%06X", n)
+        }
+        return (
+            name,
+            level,
+            colorHex(legacy[8]) ?? colorHex(legacy[4]) ?? "",
+            colorHex(legacy[9]) ?? "",
+            colorHex(legacy[7]) ?? ""
         )
     }
 

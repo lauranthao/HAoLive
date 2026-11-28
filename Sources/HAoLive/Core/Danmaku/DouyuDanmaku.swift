@@ -114,14 +114,24 @@ enum DouyuDanmaku {
     }
 
     /// One chatmsg's fields -> a danmaku item. Other message types
-    /// (loginres, uenter, ...) return nil.
+    /// (loginres, uenter, ...) return nil. Colour is the `col`
+    /// table (1-6, else white); the sender's level (`level`) and
+    /// fan medal (`bnn`, level `bl`) fill `userLevel`, `fansName`
+    /// and `fansLevel` (no medal, no level).
     static func chatItem(from fields: [String: String], roomID: String) -> DanmakuItem? {
         guard fields["type"] == "chatmsg",
               let text = fields["txt"], !text.isEmpty else { return nil }
+        let level = Int(fields["level"] ?? "") ?? 0
+        let fans = (fields["bnn"] ?? "").trimmingCharacters(in: .whitespaces)
+        let fansLevel = Int(fields["bl"] ?? "") ?? 0
         return DanmakuItem(
             roomID: roomID,
             user: fields["nn"] ?? "",
-            text: text
+            text: text,
+            colorHex: DanmakuColors.douyuChatHex(col: Int(fields["col"] ?? "") ?? 0),
+            userLevel: level > 0 ? "\(level)" : "",
+            fansName: fans,
+            fansLevel: !fans.isEmpty && fansLevel > 0 ? "\(fansLevel)" : ""
         )
     }
 
