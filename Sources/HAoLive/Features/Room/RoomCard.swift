@@ -112,33 +112,39 @@ final class CoverImageCache {
     }
 }
 
-/// A room cover that loads from the network; the placeholder shows
-/// while loading and when there is no cover or the load fails.
+/// A room cover fixed to 16:9, whatever the source image's shape.
+/// The ratio lives on the background shape (no intrinsic size), so a
+/// portrait Douyin cover and a 16:9 Huya cover both crop to the same
+/// box; the image is an overlay that fills it. The old ZStack let the
+/// loaded image's own aspect ratio drive the card height, so cards in
+/// one row came out different heights. The placeholder shows while
+/// loading and when there is no cover or the load fails.
 struct CoverImage: View {
     let url: URL?
 
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: HaoLiveDesign.cardCornerRadius)
-                .fill(HaoLiveDesign.cardBackground)
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .clipShape(RoundedRectangle(cornerRadius: HaoLiveDesign.cardCornerRadius))
-            } else {
-                Image(systemName: "play.tv.fill")
-                    .font(.largeTitle)
-                    .foregroundStyle(.secondary)
+        RoundedRectangle(cornerRadius: HaoLiveDesign.cardCornerRadius)
+            .fill(HaoLiveDesign.cardBackground)
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Image(systemName: "play.tv.fill")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                }
             }
-        }
-        .task(id: url) {
-            image = nil
-            guard let url else { return }
-            image = await CoverImageCache.shared.image(for: url)
-        }
+            .clipShape(RoundedRectangle(cornerRadius: HaoLiveDesign.cardCornerRadius))
+            .task(id: url) {
+                image = nil
+                guard let url else { return }
+                image = await CoverImageCache.shared.image(for: url)
+            }
     }
 }
 
@@ -149,7 +155,6 @@ struct RoomCard: View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topLeading) {
                 CoverImage(url: room.coverURL)
-                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 HStack {
                     if room.isLive {
                         Text("LIVE")

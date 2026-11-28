@@ -497,6 +497,43 @@ final class DouyinSite: LiveSite, @unchecked Sendable {
         return Self.streams(fromStreamURL: stream, headers: headers)
     }
 
+    /// The lease expiry of a play URL received at [issuedAt], per
+    /// the reference (DouyinApi.lease/_expiry): the expiry is an
+    /// absolute time in the query — `expire` (decimal or hex Unix
+    /// seconds), `volcTime`, `wsTime + keeptime` (hex), or `t` next
+    /// to `k`. Values outside a day before to 31 days after issue
+    /// are not expiries. The ref does NOT read `auth_key`, and
+    /// neither do we. Without this the player never knew a Douyin
+    /// URL's lease, so no refresh was ever scheduled and the
+    /// picture died when the CDN closed the signed URL.
+    static func expiry(of url: URL, issuedAt: Date = Date()) -> Date? {
+        func plausible(_ seconds: Int?) -> Date? {
+            guard let seconds else { return nil }
+            let at = Date(timeIntervalSince1970: TimeInterval(seconds))
+            guard at > issuedAt.addingTimeInterval(-86400),
+                  at < issuedAt.addingTimeInterval(31 * 86400) else { return nil }
+            return at
+        }
+        func time(_ raw: String?) -> Date? {
+            guard let text = raw?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
+            if text.allSatisfy(\.isNumber) { return plausible(Int(text)) }
+            if text.count <= 12, text.allSatisfy(\.isHexDigit) {
+                return plausible(Int(text, radix: 16))
+            }
+            return nil
+        }
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? {
+            query.first(where: { $0.name == name })?.value
+        }
+        if let direct = time(value("expire")) ?? time(value("volcTime")) { return direct }
+        if let wsTime = Int(value("wsTime") ?? "", radix: 16),
+           let keep = Int(value("keeptime") ?? "", radix: 16),
+           let at = plausible(wsTime + keep) { return at }
+        if query.contains(where: { $0.name == "k" }) { return time(value("t")) }
+        return nil
+    }
+
     /// Pure parser for the whole web_stream_url object (Pure Live's
     /// parseStreamQualities): the modern live_core_sdk_data.pull_data
     /// .stream_data payload (a JSON string; per quality key, main.flv
@@ -612,7 +649,8 @@ final class DouyinSite: LiveSite, @unchecked Sendable {
                     url: url,
                     quality: display,
                     line: lineIndex == 0 ? "主线路" : "线路\(lineIndex + 1)",
-                    headers: headers
+                    headers: headers,
+                    expiresAt: Self.expiry(of: url)
                 ))
                 lineIndex += 1
             }
@@ -632,8 +670,16 @@ final class DouyinSite: LiveSite, @unchecked Sendable {
                    let idStr = roomInfo["room"]["id_str"].stringValue, !idStr.isEmpty {
                     wsRoomID = idStr
                 }
+                // The WS handshake carries the anonymous cookie (when
+                // one has been fetched) and a fresh visitor id; the
+                // signature is derived from both.
+                let headers = await Self.requestHeaders()
                 #if !os(Linux)
-                for await item in DouyinDanmaku.stream(roomID: wsRoomID) {
+                for await item in DouyinDanmaku.stream(
+                    roomID: wsRoomID,
+                    userUniqueId: DouyinDanmaku.visitorId(),
+                    cookie: headers["Cookie"]
+                ) {
                     continuation.yield(item)
                 }
                 #endif

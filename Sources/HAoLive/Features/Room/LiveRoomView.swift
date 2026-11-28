@@ -745,13 +745,25 @@ struct LiveRoomView: View {
     /// Feeds live danmaku into the overlay and the list tab. When
     /// the platform's channel closes, danmaku simply stops — no
     /// canned lines are ever shown as if they were live chat.
+    /// A dropped channel is restarted after a short backoff (2s →
+    /// 5s → 10s → 30s, then 30s while the room stays open): a quiet
+    /// room does not end the stream — the channel just blocks — so
+    /// a restart only ever follows a real disconnect. Leaving the
+    /// room cancels the task and stops the retries.
     private func startDanmakuLoop(site: any LiveSite) {
         danmakuTask = Task { @MainActor in
-            for await item in site.danmakuStream(roomID: room.roomID) {
-                guard settingsStore.danmakuEnabled else { continue }
-                if danmakuEngine.accept(item) {
-                    appendDanmaku(item)
+            var delay: Double = 2
+            while !Task.isCancelled {
+                for await item in site.danmakuStream(roomID: room.roomID) {
+                    guard settingsStore.danmakuEnabled else { continue }
+                    delay = 2 // a live stream resets the backoff
+                    if danmakuEngine.accept(item) {
+                        appendDanmaku(item)
+                    }
                 }
+                guard !Task.isCancelled else { break }
+                try? await Task.sleep(for: .seconds(delay))
+                delay = min(delay * 2, 30)
             }
         }
     }
