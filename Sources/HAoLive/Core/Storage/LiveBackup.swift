@@ -45,12 +45,14 @@ enum LiveBackup {
         case notABackupFile
         case unsupportedVersion(Int)
         case wrongApp(String)
+        case unreadable
 
         var errorDescription: String? {
             switch self {
             case .notABackupFile: return "不是有效的备份文件。"
             case .unsupportedVersion(let v): return "备份版本 \(v) 太新，请先更新 app 再导入。"
             case .wrongApp(let app): return "这是 \(app) 的备份文件，不能导入 HAo Live。"
+            case .unreadable: return "无法读取这个文件。"
             }
         }
     }

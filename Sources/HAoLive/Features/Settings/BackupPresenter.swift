@@ -40,9 +40,11 @@ final class BackupPresenter: NSObject, ObservableObject, UIDocumentPickerDelegat
     /// true the export / import buttons are disabled.
     @Published private(set) var isBusy = false
 
-    /// Called with the validated document (or an error message)
-    /// after a file is picked and read.
-    var onImportResult: ((Result<LiveBackupDocument, String>) -> Void)?
+    /// Called with the validated document (or the validation
+    /// error) after a file is picked and read. The failure type
+    /// is the backup error itself: `Result` requires an `Error`,
+    /// and a plain `String` does not conform (primary #73).
+    var onImportResult: ((Result<LiveBackupDocument, LiveBackup.BackupError>) -> Void)?
 
     private var isPicking = false
 
@@ -127,15 +129,15 @@ final class BackupPresenter: NSObject, ObservableObject, UIDocumentPickerDelegat
                 return try? Data(contentsOf: url)
             }.value
             guard let data else {
-                onImportResult?(.failure("无法读取这个文件。"))
+                onImportResult?(.failure(.unreadable))
                 return
             }
             do {
                 onImportResult?(.success(try LiveBackup.decode(data)))
             } catch let error as LiveBackup.BackupError {
-                onImportResult?(.failure(error.localizedDescription))
+                onImportResult?(.failure(error))
             } catch {
-                onImportResult?(.failure("无法读取这个文件。"))
+                onImportResult?(.failure(.unreadable))
             }
         }
         // The busy flag clears when the caller finishes handling

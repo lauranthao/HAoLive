@@ -215,8 +215,8 @@ struct SettingsView: View {
                 case .success(let document):
                     pendingRestore = document
                     showingRestoreConfirm = true
-                case .failure(let message):
-                    backupAlertMessage = message
+                case .failure(let error):
+                    backupAlertMessage = error.localizedDescription
                     showingBackupAlert = true
                     backupPresenter.finishImport()
                 }
