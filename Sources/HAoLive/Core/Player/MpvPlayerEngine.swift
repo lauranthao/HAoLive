@@ -320,6 +320,12 @@ import UIKit
         opened = false
         paused = false
         firstFrameReported = false
+        #if canImport(OpenGLES)
+        // The GL renderer's first-frame flag is per renderer, not
+        // per open — reset it so the new stream's first frame fires
+        // the ready signal again (see MpvGLRenderer.resetFirstFrame).
+        glRenderer?.resetFirstFrame()
+        #endif
         // Per-open properties (wzgrx MpvEngine.open + openMpvMediaInput):
         // hwdec, http-proxy, volume-gain. Nothing else is set per
         // open — force-seekable (yes) lives in liveProperties, the

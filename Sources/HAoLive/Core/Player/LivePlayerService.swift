@@ -147,6 +147,11 @@ final class LivePlayerService: ObservableObject {
     /// Last presented-frame signal from the engine (render update
     /// callback, throttled to ~1/s).
     private var lastFrameAt: Date?
+    /// Presented frames seen while loading, for the Pure Live
+    /// buffering reconcile (see engineDidPresentFrame): frames
+    /// flowing means the picture is out, so a lost ready signal
+    /// must not leave the room spinning. Reset on every attempt.
+    private var loadingFramesPresented = 0
     /// When the engine last reported paused-for-cache (nil while
     /// data flows). The buffering watchdog's signal.
     private var pausedForCacheSince: Date?
@@ -676,6 +681,7 @@ final class LivePlayerService: ObservableObject {
         engineName = displayName(for: engine)
         log.info("尝试 \(self.engineName, privacy: .public) 播 \(stream.quality, privacy: .public)/\(stream.line, privacy: .public)")
         state = .loading
+        loadingFramesPresented = 0
         activeEngine = engine
         engine.delegate = self
         attachVideoView(engine.videoView)
@@ -1154,6 +1160,20 @@ extension LivePlayerService: PlayerEngineDelegate {
         // engine asks for a render whenever a new frame is ready.
         guard engine === activeEngine else { return }
         lastFrameAt = Date()
+        // Pure Live's buffering reconcile (session _reconcile):
+        // frames presenting means the picture is out. If the ready
+        // signal was ever lost, flowing frames clear loading
+        // instead of spinning forever on a playing picture.
+        // engineDidBecomeReady is guarded (loading + active
+        // engine), so this is a no-op once playing. Two frames,
+        // not one, so a single stale frame cannot fake readiness.
+        if state == .loading {
+            loadingFramesPresented += 1
+            if loadingFramesPresented >= 2 {
+                loadingFramesPresented = 0
+                engineDidBecomeReady(engine)
+            }
+        }
     }
 
     func engineCacheStateDidChange(_ engine: any PlayerEngine) {
