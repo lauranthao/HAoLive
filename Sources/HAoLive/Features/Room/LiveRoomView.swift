@@ -307,17 +307,25 @@ struct LiveRoomView: View {
                     }
                 }
                 if let url = roomWebURL {
-                    Button("打开直播间") { UIApplication.shared.open(url) }
+                    Button {
+                        UIApplication.shared.open(url)
+                    } label: {
+                        Label("打开直播间", systemImage: "arrow.up.right.square")
+                    }
                     ShareLink(item: url, label: { Label("分享", systemImage: "square.and.arrow.up") })
-                    Button("复制直播间链接") {
+                    Button {
                         UIPasteboard.general.string = url.absoluteString
                         ToastCenter.shared.show("已复制直播间链接")
+                    } label: {
+                        Label("复制直播间链接", systemImage: "link")
                     }
                 }
                 if let stream = playerService.currentStream {
-                    Button("复制播放地址") {
+                    Button {
                         UIPasteboard.general.string = stream.url.absoluteString
                         ToastCenter.shared.show("已复制播放地址")
+                    } label: {
+                        Label("复制播放地址", systemImage: "doc.on.doc")
                     }
                 }
                 // Full render-path text (the pill in the player chrome
