@@ -1961,6 +1961,14 @@ struct FullscreenPlayerView: View {
             OrientationLock.shared.lockPortrait()
         }
         .statusBarHidden()
+        // Build 35 fix: the build-33 room-switch restructure wrapped
+        // this view in an outer ZStack with .offset + .clipped(), and
+        // the root stopped extending edge-to-edge (status bar and
+        // Dynamic Island showed, picture inset to the safe area).
+        // Ignore safe area at the ROOT and hide the system overlays
+        // outright, so fullscreen is truly edge-to-edge again.
+        .persistentSystemOverlays(.hidden)
+        .ignoresSafeArea()
         .onAppear { scheduleHideControls() }
     }
 
