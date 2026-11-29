@@ -113,6 +113,11 @@ final class LivePlayerService: ObservableObject {
     private var engines: [any PlayerEngine] = []
     private var candidates: [PlayStream] = []
     private var triedStreamIDs: Set<String> = []
+    /// Whether any stream has reached .playing since the last
+    /// open()/play() (chen 2026-11-29: "拿到流畅的播放地址就一直
+    /// 播呀"). Before anything plays, the sweep may fall through
+    /// to any quality to find a working URL; once a stream plays,
+    /// recovery stays inside its quality (Pure Live parity).
     /// Whether the engine was already recreated once for a
     /// presented-frame stall in this open (wzgrx recovery step 3:
     /// recreate once, not in a loop). Reset on every open/play.
@@ -204,6 +209,11 @@ final class LivePlayerService: ObservableObject {
         engines = []
         availableStreams = streams
         triedStreamIDs = []
+        // Build 37 regression: open() never cleared currentStream,
+        // so sweepQuality read the PREVIOUS room's quality on every
+        // room switch — a room without that quality failed outright
+        // ("暂无可播放的线路") with playable lines sitting there.
+        currentStream = nil
         notice = nil
         isArchiveMode = false
         archivePosition = 0
@@ -244,6 +254,7 @@ final class LivePlayerService: ObservableObject {
         destroyEngines()
         engines = []
         triedStreamIDs = []
+        currentStream = nil
         notice = nil
         isArchiveMode = false
         archivePosition = 0
@@ -657,11 +668,23 @@ final class LivePlayerService: ObservableObject {
             state = .failed("播放器未能初始化")
             return
         }
-        // Same quality only (see sweepQuality): a stall must not
-        // step the picture down a tier.
-        if let candidate = candidates.first(where: {
+        // Same quality first (see sweepQuality): once a stream
+        // plays, a stall must not step the picture down a tier.
+        // Before anything plays, though, fall through to any
+        // untried line — a room must not fail while a playable
+        // line exists in another tier (chen 2026-11-29: get a
+        // smooth URL and keep playing it). This is a deliberate,
+        // user-directed deviation from Pure Live, whose session
+        // fails the room when the one chosen quality is dead:
+        // the open phase finds ANY working URL, the recovery
+        // phase then stays in its quality.
+        let sameQuality = candidates.first(where: {
             $0.quality == sweepQuality && !triedStreamIDs.contains($0.id) && engine.canPlay($0)
-        }) {
+        })
+        let candidate = sameQuality ?? (!hasPlayedThisOpen ? candidates.first(where: {
+            !triedStreamIDs.contains($0.id) && engine.canPlay($0)
+        }) : nil)
+        if let candidate {
             // A re-resolved Bigo line must go through the HLS
             // relay again, not direct — its segments are still
             // masked upstream.
@@ -834,6 +857,7 @@ final class LivePlayerService: ObservableObject {
         lastMoveAt = nil
         lastFrameAt = nil
         pausedForCacheSince = nil
+        hasPlayedThisOpen = false
     }
 
     /// Arms the 1 s poll that judges the playing stream three ways
@@ -1118,6 +1142,7 @@ extension LivePlayerService: PlayerEngineDelegate {
         cancelWatchdog()
         notice = nil
         state = .playing
+        hasPlayedThisOpen = true
         // Refresh the display name now: hwdec-current has arrived by
         // the first frame, so the on-screen render-path pill gains
         // the decoder (GL + 软解 is the 原画 lag signature).
