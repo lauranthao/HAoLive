@@ -1158,9 +1158,18 @@ struct LiveRoomView: View {
             let preferredQuality = NetworkTypeMonitor.shared.isCellular
                 ? settingsStore.preferredQualityCellular
                 : settingsStore.preferredQuality
+            // Pure Live's defaultQualityIndex: with preferH264 on,
+            // a preferred 原画 that is HEVC is skipped for the
+            // highest H.264 tier (HEVC 原画 is the heaviest decode
+            // and the highest bitrate — the tier that stalls first).
+            // A manual quality choice is never skipped.
+            let defaultQuality = StreamPicker.defaultQuality(
+                streams: streams,
+                preferred: preferredQuality.isEmpty ? nil : preferredQuality
+            )
             playerService.open(
                 streams: streams,
-                preferredQuality: preferredQuality.isEmpty ? nil : preferredQuality,
+                preferredQuality: defaultQuality,
                 preferredLine: settingsStore.preferredLine.isEmpty ? nil : settingsStore.preferredLine
             )
         } catch {

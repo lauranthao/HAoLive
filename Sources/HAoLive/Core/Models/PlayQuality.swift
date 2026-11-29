@@ -139,9 +139,7 @@ enum StreamPicker {
                 return first
             }
             let qualities = qualities(of: streams)
-            let preferLevel = qualityLadder.firstIndex(of: quality) ?? -1
-            let preferRatio = Double(max(preferLevel, 0)) / Double(max(qualityLadder.count - 1, 1))
-            let targetIndex = min(max(Int((preferRatio * Double(max(qualities.count - 1, 0))).rounded()), 0), max(qualities.count - 1, 0))
+            let targetIndex = relativePosition(count: qualities.count, preferred: quality)
             let inTarget = streams.filter { $0.quality == qualities[targetIndex] }
             if let line = preferredLine, let match = matchLine(inTarget, preferredLine: line) {
                 return match
@@ -156,9 +154,60 @@ enum StreamPicker {
         return streams.first
     }
 
+    /// Pure Live's default-quality rule (play_quality.dart
+    /// defaultQualityIndex): the preferred label if offered — but
+    /// with preferH264 on, a preferred quality that is HEVC is
+    /// SKIPPED while any non-HEVC quality exists, and the nearest
+    /// non-HEVC quality by ladder position is taken instead (the
+    /// better one on a tie). HEVC then plays only when picked by
+    /// hand or when nothing else is on offer. This is the DEFAULT
+    /// pick only (first open from the settings preference); a
+    /// manual quality choice goes through switchStream and is
+    /// never skipped. A quality counts as HEVC when it has no
+    /// non-HEVC line — a mixed quality is already handled by the
+    /// non-HEVC-first pick inside best().
+    static func defaultQuality(streams: [PlayStream], preferred: String?) -> String? {
+        let qualities = qualities(of: streams)
+        guard !qualities.isEmpty else { return preferred }
+        guard let preferred, !preferred.isEmpty else { return preferred }
+        let exact = qualities.firstIndex(of: preferred)
+        let skip = exact != nil && isHevcQuality(streams: streams, quality: preferred)
+            && qualities.contains { !isHevcQuality(streams: streams, quality: $0) }
+        if exact != nil && !skip { return preferred }
+        let position = relativePosition(count: qualities.count, preferred: preferred)
+        if !skip || !isHevcQuality(streams: streams, quality: qualities[position]) {
+            return qualities[position]
+        }
+        for distance in 1..<qualities.count {
+            for index in [position - distance, position + distance] {
+                if index >= 0 && index < qualities.count
+                    && !isHevcQuality(streams: streams, quality: qualities[index]) {
+                    return qualities[index]
+                }
+            }
+        }
+        return qualities[position]
+    }
+
+    /// A quality is HEVC when none of its lines is non-HEVC.
+    static func isHevcQuality(streams: [PlayStream], quality: String) -> Bool {
+        let inQuality = streams.filter { $0.quality == quality }
+        return !inQuality.isEmpty && inQuality.allSatisfy { $0.codec == "hevc" }
+    }
+
     /// Pure Live's canonical quality ladder (player_consts.dart:
     /// resolutions), used only for the ratio fallback in best().
     static let qualityLadder = ["原画", "蓝光8M", "蓝光4M", "超清", "流畅"]
+
+    /// The index at `preferred`'s place in the ladder, scaled to
+    /// `count` qualities (wzgrx play_quality.dart
+    /// _relativePosition); the first for a name not among them.
+    static func relativePosition(count: Int, preferred: String) -> Int {
+        let level = qualityLadder.firstIndex(of: preferred) ?? -1
+        if level < 0 { return 0 }
+        let ratio = Double(level) / Double(max(qualityLadder.count - 1, 1))
+        return min(max(Int((ratio * Double(max(count - 1, 0))).rounded()), 0), max(count - 1, 0))
+    }
 
     /// Line match: exact label first; "线路N" means the Nth line
     /// (1-based) in listed order. The settings picker offers

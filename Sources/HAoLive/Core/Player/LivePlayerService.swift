@@ -12,10 +12,14 @@
 // Sweep, translated to Swift: attempt(source) fails -> next
 // source on the same engine -> sources exhausted -> re-resolve
 // once, sweep the fresh list -> nothing left -> fail honestly.
-// "Fails" means the engine reported a hard error, or no frame
-// appeared within the source-ready timeout (8 s — Pure Live's
-// rule: 8 s with no picture prompts a line switch; build 10's
-// 18 s was wrong; the 8 s is live_status.dart's slowAfter).
+// "Fails" means the engine reported a hard error, or no picture
+// appeared within the source-open timeout (18 s — Pure Live's
+// SessionTimings.sourceOpen; build 36's header misread it as the
+// 8 s slowAfter, which is UI-only: room_status.dart shows
+// "加载较慢" at 8 s but switches nothing).
+// Recovery never changes quality (wzgrx _refreshPlan always
+// asks for the current quality): the sweep stays inside the
+// quality in play, and retry rounds return to its first line.
 // A presented-frame stall recreates the engine once (wzgrx
 // recovery step 3): a fresh engine retries GL, and falls to
 // the software renderer when GL cannot be built — so a dead
@@ -59,11 +63,13 @@ final class LivePlayerService: ObservableObject {
         case failed(String)
     }
 
-    /// Pure Live's source-ready watchdog: 8 s with no picture
-    /// means the attempt failed — prompt to switch lines (not
-    /// the 18 s build 10 used; that number could not be verified
-    /// in Pure Live at all).
-    static let sourceReadyTimeout: TimeInterval = 8
+    /// Pure Live's source-open timeout (SessionTimings.sourceOpen):
+    /// 18 s with no picture means the attempt failed — prompt to
+    /// switch lines. The 8 s is slowAfter (room_status.dart): only
+    /// a "加载较慢" notice, no switch.
+    static let sourceOpenTimeout: TimeInterval = 18
+    /// UI-only slow notice (wzgrx live_status.dart slowAfter).
+    static let slowNoticeTimeout: TimeInterval = 8
 
     private let log = Logger(subsystem: "live.haostudio", category: "player")
 
@@ -147,11 +153,6 @@ final class LivePlayerService: ObservableObject {
     /// Last presented-frame signal from the engine (render update
     /// callback, throttled to ~1/s).
     private var lastFrameAt: Date?
-    /// Presented frames seen while loading, for the Pure Live
-    /// buffering reconcile (see engineDidPresentFrame): frames
-    /// flowing means the picture is out, so a lost ready signal
-    /// must not leave the room spinning. Reset on every attempt.
-    private var loadingFramesPresented = 0
     /// When the engine last reported paused-for-cache (nil while
     /// data flows). The buffering watchdog's signal.
     private var pausedForCacheSince: Date?
@@ -641,13 +642,26 @@ final class LivePlayerService: ObservableObject {
     /// A presented-frame stall (GL black) recreates the engine
     /// once instead of sweeping on (wzgrx recovery step 3) — see
     /// engine(_:didFailWith:).
+    /// The quality the sweep stays inside (wzgrx _refreshPlan
+    /// always asks for the current quality — recovery never
+    /// changes quality). The current stream's quality once an
+    /// attempt is in flight; before the first attempt, the first
+    /// candidate's (the picked stream's) quality.
+    private var sweepQuality: String? {
+        currentStream?.quality ?? candidates.first?.quality
+    }
+
     private func tryNextCandidate() {
         cancelWatchdog()
         guard let engine = engines.first else {
             state = .failed("播放器未能初始化")
             return
         }
-        if let candidate = candidates.first(where: { !triedStreamIDs.contains($0.id) && engine.canPlay($0) }) {
+        // Same quality only (see sweepQuality): a stall must not
+        // step the picture down a tier.
+        if let candidate = candidates.first(where: {
+            $0.quality == sweepQuality && !triedStreamIDs.contains($0.id) && engine.canPlay($0)
+        }) {
             // A re-resolved Bigo line must go through the HLS
             // relay again, not direct — its segments are still
             // masked upstream.
@@ -681,7 +695,12 @@ final class LivePlayerService: ObservableObject {
         engineName = displayName(for: engine)
         log.info("尝试 \(self.engineName, privacy: .public) 播 \(stream.quality, privacy: .public)/\(stream.line, privacy: .public)")
         state = .loading
-        loadingFramesPresented = 0
+        // Fresh clock baseline for the position reconcile (see
+        // didUpdatePosition): the first position observation
+        // after this sets the baseline; the first move after it
+        // means the stream is really playing (wzgrx _awaitingMove).
+        positionMoved = false
+        lastPosition = nil
         activeEngine = engine
         engine.delegate = self
         attachVideoView(engine.videoView)
@@ -774,15 +793,22 @@ final class LivePlayerService: ObservableObject {
         cancelWatchdog()
         let generation = generation
         watchdogTask = Task {
-            try? await Task.sleep(for: .seconds(Self.sourceReadyTimeout))
+            // 8 s: slow notice only (wzgrx slowAfter) — no switch.
+            try? await Task.sleep(for: .seconds(Self.slowNoticeTimeout))
             guard generation == self.generation,
                   !Task.isCancelled,
                   self.state == .loading,
                   self.activeEngine === engine else { return }
-            // Pure Live: 8 s with no picture prompts a line switch.
-            // The notice names the action; the sweep does it.
-            self.lastErrorMessage = "8 秒无画面，已切换线路"
-            self.notice = "8 秒无画面，已切换线路"
+            self.notice = "加载较慢"
+            // 18 s: the source-open timeout (wzgrx sourceOpen) —
+            // the attempt failed, switch lines.
+            try? await Task.sleep(for: .seconds(Self.sourceOpenTimeout - Self.slowNoticeTimeout))
+            guard generation == self.generation,
+                  !Task.isCancelled,
+                  self.state == .loading,
+                  self.activeEngine === engine else { return }
+            self.lastErrorMessage = "18 秒无画面，已切换线路"
+            self.notice = "18 秒无画面，已切换线路"
             self.tryNextCandidate()
         }
     }
@@ -1018,7 +1044,12 @@ final class LivePlayerService: ObservableObject {
     /// failed line, open the next).
     private func nextUntriedLine() -> PlayStream? {
         guard let engine = activeEngine else { return nil }
-        return candidates.first { $0.id != currentStream?.id && !triedStreamIDs.contains($0.id) && engine.canPlay($0) }
+        // Same quality only (see sweepQuality): a stall must not
+        // step the picture down a tier.
+        return candidates.first {
+            $0.quality == sweepQuality && $0.id != currentStream?.id
+                && !triedStreamIDs.contains($0.id) && engine.canPlay($0)
+        }
     }
 
     /// Recreate the engine once for a stall (wzgrx recovery step 3):
@@ -1160,20 +1191,16 @@ extension LivePlayerService: PlayerEngineDelegate {
         // engine asks for a render whenever a new frame is ready.
         guard engine === activeEngine else { return }
         lastFrameAt = Date()
-        // Pure Live's buffering reconcile (session _reconcile):
-        // frames presenting means the picture is out. If the ready
-        // signal was ever lost, flowing frames clear loading
-        // instead of spinning forever on a playing picture.
-        // engineDidBecomeReady is guarded (loading + active
-        // engine), so this is a no-op once playing. Two frames,
-        // not one, so a single stale frame cannot fake readiness.
-        if state == .loading {
-            loadingFramesPresented += 1
-            if loadingFramesPresented >= 2 {
-                loadingFramesPresented = 0
-                engineDidBecomeReady(engine)
-            }
-        }
+        // No frame reconcile here: Pure Live on iOS has none
+        // (reportsFrames is Windows-only; session _reconcile runs
+        // on position movement). Build 36 reconciled on 2
+        // presented frames — removed in build 37; the position
+        // reconcile in didUpdatePosition is the safety net under
+        // the GL first-frame ready signal. The frame watchdog
+        // itself stays: it is the only guard for a GL renderer
+        // gone black while mpv still decodes (position moves, no
+        // frames) — a failure mode media_kit's texture path does
+        // not have.
     }
 
     func engineCacheStateDidChange(_ engine: any PlayerEngine) {
@@ -1214,5 +1241,14 @@ extension LivePlayerService: PlayerEngineDelegate {
             lastMoveAt = Date()
         }
         lastPosition = position
+        // Pure Live's iOS reconcile (session _reconcile, position
+        // only — iOS reports no frames): the stream's clock moving
+        // while loading means it is really playing. This is the
+        // safety net under the GL first-frame ready signal: if
+        // that signal is ever lost, movement still clears loading
+        // instead of spinning forever on a playing picture.
+        if state == .loading && positionMoved {
+            engineDidBecomeReady(engine)
+        }
     }
 }
