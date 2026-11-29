@@ -118,6 +118,7 @@ final class LivePlayerService: ObservableObject {
     /// 播呀"). Before anything plays, the sweep may fall through
     /// to any quality to find a working URL; once a stream plays,
     /// recovery stays inside its quality (Pure Live parity).
+    private var hasPlayedThisOpen = false
     /// Whether the engine was already recreated once for a
     /// presented-frame stall in this open (wzgrx recovery step 3:
     /// recreate once, not in a loop). Reset on every open/play.
