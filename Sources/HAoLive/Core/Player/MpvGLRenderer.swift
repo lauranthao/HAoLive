@@ -480,6 +480,18 @@ final class MpvGLRenderer {
             CVOpenGLESTextureCacheFlush(textureCache, 0)
         }
     }
+
+    /// A new stream is opening on the same engine (loadfile
+    /// replace): the next rendered frame is a new first frame, so
+    /// the ready signal must fire again. The flag used to stay set
+    /// from the first stream, so after a stall recovery / line /
+    /// quality switch the service never heard ready again and the
+    /// room spun forever on a playing picture.
+    func resetFirstFrame() {
+        glQueue.sync { [self] in
+            firstFrameReported = false
+        }
+    }
 }
 
 /// The view the GPU renderer draws into: an
@@ -514,18 +526,6 @@ final class MpvGLVideoView: UIView {
     /// Clear the last frame (stop / engine swap).
     func flush() {
         displayLayer.flushAndRemoveImage()
-    }
-
-    /// A new stream is opening on the same engine (loadfile
-    /// replace): the next rendered frame is a new first frame, so
-    /// the ready signal must fire again. The flag used to stay set
-    /// from the first stream, so after a stall recovery / line /
-    /// quality switch the service never heard ready again and the
-    /// room spun forever on a playing picture.
-    func resetFirstFrame() {
-        glQueue.sync { [self] in
-            firstFrameReported = false
-        }
     }
 }
 
